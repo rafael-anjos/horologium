@@ -1,0 +1,23 @@
+package com.horologium.app.domain
+import java.time.*
+
+enum class TipoBatida { INICIO, SAIDA_ALMOCO, RETORNO, FIM }
+data class Batida(val id: String, val dataJornada: LocalDate, val tipo: TipoBatida, val horario: LocalDateTime, val editada: Boolean = false)
+data class EscalaDia(val diaSemana: DayOfWeek, val minutosMin: Int, val folga: Boolean)
+data class Abono(val data: LocalDate, val motivo: String)
+enum class TipoViolacao { ALMOCO_ACIMA, ALMOCO_ABAIXO, EXTRA_ACIMA }
+data class ConfigViolacao(val tipo: TipoViolacao, val limiteMin: Int, val ativa: Boolean = true)
+enum class PeriodoModo { ULTIMOS_30, CUSTOM }
+enum class Tema { SISTEMA, CLARO, ESCURO }
+data class ConfigApp(val periodoModo: PeriodoModo = PeriodoModo.ULTIMOS_30, val diaIni: Int = 21, val diaFim: Int = 20, val tema: Tema = Tema.SISTEMA)
+enum class TipoAviso { ALMOCO_ACIMA, ALMOCO_ABAIXO, EXTRA_ACIMA, HORA_FALTA, SEM_FINALIZAR }
+data class AvisoLido(val tipo: TipoAviso, val dataJornada: LocalDate)
+data class Dados(val escala: List<EscalaDia>, val batidas: List<Batida>, val abonos: List<Abono>,
+                 val violacoes: List<ConfigViolacao>, val lidos: Set<AvisoLido>, val config: ConfigApp)
+
+enum class EstadoDia { FUTURO, ANTES_DO_USO, HOJE, FOLGA, ABONO, SEM_LANCAMENTO, POSITIVO, NEGATIVO, ZERO }
+data class ResumoDia(val data: LocalDate, val estado: EstadoDia, val batidas: List<Batida>, val trabalhadoMin: Int,
+                     val metaMin: Int, val saldoMin: Int, val violacoes: List<TipoViolacao>, val semFinalizar: Boolean)
+data class Periodo(val inicio: LocalDate, val fim: LocalDate)
+data class ResumoPeriodo(val diasTrabalhados: Int, val saldoMin: Int, val violacoes: Int)
+data class Aviso(val tipo: TipoAviso, val dataJornada: LocalDate, val minutos: Int, val lido: Boolean)

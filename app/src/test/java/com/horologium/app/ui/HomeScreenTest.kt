@@ -1,0 +1,129 @@
+package com.horologium.app.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.horologium.app.data.AppDatabase
+import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.domain.ConfigApp
+import com.horologium.app.domain.PeriodoModo
+import com.horologium.app.ui.home.HomeScreen
+import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp") // na tela padrão do Robolectric o snackbar cobre os botões
+class HomeScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
+        .addCallback(AppDatabase.seed).build()
+
+    @After fun fecha() = db.close()
+
+    private fun espera(m: SemanticsMatcher) = rule.waitUntil(5_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+    private fun some(m: SemanticsMatcher) = rule.waitUntil(5_000) { rule.onAllNodes(m).fetchSemanticsNodes().isEmpty() }
+
+    // O repositório grava segundos inteiros; duas batidas no mesmo segundo violam "horários estritamente crescentes".
+    private fun passaUmSegundo() = Thread.sleep(1_100)
+
+    @Test
+    fun fluxoDeBatidasComDesfazer() {
+        rule.setContent { HorologiumApp(HorologiumViewModel(HorologiumRepository(db))) }
+
+        espera(hasText("Iniciar expediente"))
+        rule.onNodeWithText("Iniciar expediente").performClick()
+        espera(hasText("Intervalo"))
+        passaUmSegundo()
+        rule.onNodeWithText("Finalizar").performClick()
+        espera(hasText("Jornada encerrada"))
+        rule.onNodeWithText("Jornada encerrada").assertIsNotEnabled()
+        some(hasText("Intervalo"))
+
+        rule.onNodeWithText("Desfazer").performClick()
+        espera(hasText("Intervalo"))
+        rule.onNodeWithText("Finalizar").assertExists()
+        some(hasText("Jornada encerrada"))
+    }
+
+    @Test
+    fun jornadaCompletaComIntervalo() {
+        rule.setContent { HorologiumApp(HorologiumViewModel(HorologiumRepository(db))) }
+
+        espera(hasText("Iniciar expediente"))
+        rule.onNodeWithText("Iniciar expediente").performClick()
+        espera(hasText("Intervalo"))
+        // Protótipo: Intervalo à esquerda de Finalizar.
+        assertTrue(rule.onNodeWithText("Intervalo").getBoundsInRoot().right <= rule.onNodeWithText("Finalizar").getBoundsInRoot().left)
+        passaUmSegundo()
+        rule.onNodeWithText("Intervalo").performClick()
+        espera(hasText("Retorno"))
+        some(hasText("Finalizar"))
+        passaUmSegundo()
+        rule.onNodeWithText("Retorno").performClick()
+        espera(hasText("Finalizar"))
+        some(hasText("Retorno"))
+        passaUmSegundo()
+        rule.onNodeWithText("Finalizar").performClick()
+        espera(hasText("Jornada encerrada"))
+        rule.onNodeWithText("Jornada encerrada").assertIsNotEnabled()
+    }
+
+    @Test
+    fun pilulasECardsAbremSheets() {
+        val repo = HorologiumRepository(db)
+        val hoje = LocalDate.now()
+        // CUSTOM 21..20 termina depois de hoje: há pílulas FUTURO.
+        val dados = runBlocking { repo.salvarConfig(ConfigApp(PeriodoModo.CUSTOM, 21, 20)); repo.dados.first() }
+        val abertas = mutableListOf<Sheet>()
+        val snack = SnackbarHostState()
+        rule.setContent {
+            HorologiumTheme {
+                Column {
+                    SnackbarHost(snack)
+                    HomeScreen(dados, hoje, { _, _ -> }, {}, snack) { abertas += it }
+                }
+            }
+        }
+
+        rule.onNode(hasContentDescription("Dia ${hoje.dayOfMonth} de ${mes(hoje)}: hoje")).assertHasClickAction().performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<Sheet>(Sheet.Dia(hoje)), abertas)
+
+        rule.onAllNodes(hasContentDescription("ainda não aconteceu", substring = true)).onFirst().performScrollTo().performClick()
+        espera(hasText("Esse dia ainda não aconteceu")) // D13
+        assertEquals(1, abertas.size)
+
+        rule.onNode(hasContentDescription("Avisos:", substring = true)).assertHasClickAction().performScrollTo().performClick()
+        rule.onNode(hasContentDescription("Esta semana:", substring = true)).assertHasClickAction().performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(Sheet.Dia(hoje), Sheet.Avisos, Sheet.Semana), abertas)
+    }
+
+    @Test
+    fun formatoDeMinutosComoNoPrototipo() {
+        assertEquals(listOf("8h00", "+1h45", "−3h50", "0h00"), listOf(fm(480), sg(105), sg(-230), sg(0)))
+    }
+}

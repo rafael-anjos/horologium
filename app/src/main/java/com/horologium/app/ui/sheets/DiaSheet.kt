@@ -1,0 +1,219 @@
+package com.horologium.app.ui.sheets
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.horologium.app.domain.*
+import com.horologium.app.domain.TipoBatida.*
+import com.horologium.app.ui.fm
+import com.horologium.app.ui.hhmm
+import com.horologium.app.ui.mes
+import com.horologium.app.ui.sg
+import com.horologium.app.ui.theme.Horologium
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import com.horologium.app.ui.Chip
+import com.horologium.app.ui.IcPlay
+import com.horologium.app.ui.IcFood
+import com.horologium.app.ui.IcFlag
+import com.horologium.app.ui.IcRet
+import com.horologium.app.ui.IcPlus
+
+internal const val ERRO_ORDEM = "Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes."
+internal const val ERRO_FUTURO = "Horário ainda não chegou."
+
+// O snackbar do Scaffold fica atrás do sheet: valida aqui e só chama a ação se a sequência continuar válida.
+/** Devolve a mensagem de erro, ou null depois de chamar [acao]. */
+// Horário futuro faria o dia de hoje entrar no saldo antes do FIM real (D3).
+internal fun corrigir(bs: List<Batida>, b: Batida, novo: LocalDateTime, agora: LocalDateTime, acao: (String, LocalDateTime) -> Unit): String? {
+    if (novo > agora) return ERRO_FUTURO
+    if (!sequenciaValida(bs.map { if (it.id == b.id) it.copy(horario = novo) else it })) return ERRO_ORDEM
+    acao(b.id, novo)
+    return null
+}
+
+internal fun lancar(bs: List<Batida>, data: LocalDate, tipo: TipoBatida, novo: LocalDateTime, agora: LocalDateTime, acao: (LocalDate, TipoBatida, LocalDateTime) -> Unit): String? {
+    if (novo > agora) return ERRO_FUTURO
+    if (!sequenciaValida(bs + Batida("", data, tipo, novo))) return ERRO_ORDEM
+    acao(data, tipo, novo)
+    return null
+}
+
+private fun nomeBatida(t: TipoBatida) = when (t) {
+    INICIO -> "Início do expediente"; SAIDA_ALMOCO -> "Saída para intervalo"; RETORNO -> "Retorno do intervalo"; FIM -> "Fim do expediente"
+}
+private fun iconeBatida(t: TipoBatida) = when (t) { INICIO -> IcPlay; SAIDA_ALMOCO -> IcFood; RETORNO -> IcRet; FIM -> IcFlag }
+
+internal fun textoViolacao(t: TipoViolacao, limite: Int) = when (t) {
+    TipoViolacao.ALMOCO_ACIMA -> "almoço acima de ${fm(limite)}"
+    TipoViolacao.ALMOCO_ABAIXO -> "almoço abaixo de ${fm(limite)}"
+    TipoViolacao.EXTRA_ACIMA -> "extra acima de ${fm(limite)}"
+}
+
+private sealed interface Edicao {
+    data class Corrigir(val b: Batida) : Edicao
+    data object Lancar : Edicao
+}
+
+/** dayOv() do protótipo. Abre para qualquer dia menos FUTURO (D13, filtrado por quem chama). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DiaSheet(
+    data: LocalDate,
+    dados: Dados,
+    hoje: LocalDate,
+    corrigirBatida: (id: String, horario: LocalDateTime) -> Unit,
+    lancarBatida: (data: LocalDate, tipo: TipoBatida, horario: LocalDateTime) -> Unit,
+    abonar: (data: LocalDate, motivo: String) -> Unit,
+    removerAbono: (data: LocalDate) -> Unit,
+    fechar: () -> Unit,
+) {
+    val c = Horologium.colors
+    val r = remember(data, dados, hoje) { resumos(Periodo(data, data), hoje, dados).single() }
+    val bs = r.batidas
+    val proximas = remember(bs) { proximasBatidas(bs) }
+    val abono = dados.abonos.firstOrNull { it.data == data }
+    val folga = dados.escala.firstOrNull { it.diaSemana == data.dayOfWeek }?.folga == true
+    var erro by remember { mutableStateOf<String?>(null) }
+    var edicao by remember { mutableStateOf<Edicao?>(null) }
+    var abonando by rememberSaveable { mutableStateOf(false) }
+    var motivo by rememberSaveable { mutableStateOf("") }
+
+    Folha(fechar) {
+        val emAndamento = data == hoje && bs.isNotEmpty() && bs.none { it.tipo == FIM }
+        Cabecalho(
+            "${diaCurto(data.dayOfWeek)}, ${data.dayOfMonth} de ${mes(data)}",
+            when { emAndamento -> "Jornada em andamento"; data == hoje -> "Jornada de hoje"; else -> "Jornada encerrada" },
+            fechar,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (r.saldoMin > 0) Chip("Hora extra ${sg(r.saldoMin)}", c.okT)
+            if (r.saldoMin < 0) Chip("Hora falta ${sg(r.saldoMin)}", c.badT)
+            r.violacoes.forEach { v ->
+                Chip("Violação: ${textoViolacao(v, dados.violacoes.first { it.tipo == v }.limiteMin)}", c.warnT)
+            }
+            if (abono != null) Chip("Abonado") else if (folga) Chip("Folga")
+        }
+        abono?.let { Text("Motivo: ${it.motivo}", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(fm(r.trabalhadoMin), style = MaterialTheme.typography.headlineSmall)
+                Text("trabalhadas", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(sg(r.saldoMin), style = MaterialTheme.typography.headlineSmall, color = if (r.saldoMin >= 0) c.okT else c.badT)
+                Text("saldo", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+
+        Column {
+            if (bs.isEmpty()) Text(
+                when { folga -> "Dia de folga na escala."; abono != null -> "Dia abonado."; else -> "Nenhuma batida neste dia." },
+                color = c.muted, modifier = Modifier.padding(vertical = 12.dp),
+            )
+            bs.forEachIndexed { k, b ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconeCirculo(iconeBatida(b.tipo), c.ink)
+                    Column(Modifier.weight(1f)) {
+                        Text(nomeBatida(b.tipo))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${k + 1}ª batida", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            if (b.editada) Chip("editada")
+                        }
+                    }
+                    Text(hhmm(b.horario))
+                    IconButton({ erro = null; edicao = Edicao.Corrigir(b) }, Modifier.size(48.dp)) {
+                        Icon(IcPen, "Corrigir batida", tint = c.muted, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+        erro?.let {
+            Text(it, color = c.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Botao("Lançar batida", IcPlus, Modifier.weight(1f), habilitado = proximas.isNotEmpty()) { erro = null; edicao = Edicao.Lancar }
+            if (abono != null) Botao("Remover abono", IcCal, Modifier.weight(1f), suave = true) { removerAbono(data) }
+            else Botao("Abono", IcCal, Modifier.weight(1f), suave = true) { abonando = !abonando }
+        }
+        if (abonando && abono == null) {
+            OutlinedTextField(
+                motivo, { motivo = it }, Modifier.fillMaxWidth(),
+                label = { Text("Motivo do abono") }, singleLine = true,
+                supportingText = { Text("Obrigatório") },
+            )
+            Botao("Salvar abono", null, Modifier.fillMaxWidth(), habilitado = motivo.isNotBlank()) {
+                abonar(data, motivo.trim()); abonando = false; motivo = ""
+            }
+        }
+    }
+
+    when (val e = edicao) {
+        is Edicao.Corrigir -> HorarioDialog("Corrigir batida", e.b.horario.toLocalTime(), emptyList(), { edicao = null }) { _, hora ->
+            edicao = null
+            erro = corrigir(bs, e.b, e.b.horario.toLocalDate().atTime(hora), LocalDateTime.now(), corrigirBatida)
+        }
+        Edicao.Lancar -> HorarioDialog(
+            "Lançar batida", bs.lastOrNull()?.horario?.toLocalTime()?.plusHours(1) ?: LocalTime.of(8, 0), proximas, { edicao = null },
+        ) { tipo, hora ->
+            edicao = null
+            erro = lancar(bs, data, tipo ?: return@HorarioDialog, data.atTime(hora), LocalDateTime.now(), lancarBatida)
+        }
+        null -> Unit
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HorarioDialog(titulo: String, inicial: LocalTime, tipos: List<TipoBatida>, fechar: () -> Unit, confirmar: (TipoBatida?, LocalTime) -> Unit) {
+    val estado = rememberTimePickerState(inicial.hour, inicial.minute, is24Hour = true)
+    var tipo by remember { mutableStateOf(tipos.firstOrNull()) }
+    AlertDialog(
+        onDismissRequest = fechar,
+        title = { Text(titulo) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (tipos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tipos.forEach { t ->
+                        FilterChip(t == tipo, { tipo = t }, label = { Text(nomeBatida(t), textAlign = TextAlign.Center) })
+                    }
+                }
+                TimePicker(estado)
+            }
+        },
+        confirmButton = { TextButton({ confirmar(tipo, LocalTime.of(estado.hour, estado.minute)) }) { Text("Salvar") } },
+        dismissButton = { TextButton(fechar) { Text("Cancelar") } },
+    )
+}

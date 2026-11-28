@@ -1,0 +1,112 @@
+package com.horologium.app.domain
+
+import com.horologium.app.domain.TipoBatida.*
+import java.time.*
+import java.time.temporal.ChronoUnit
+
+private fun List<Batida>.hora(t: TipoBatida) = firstOrNull { it.tipo == t }?.horario
+private fun min(a: LocalDateTime?, b: LocalDateTime?) = if (a != null && b != null) ChronoUnit.MINUTES.between(a, b).toInt() else 0
+
+fun trabalhadoMin(batidas: List<Batida>): Int {
+    val (i, s, r, f) = listOf(INICIO, SAIDA_ALMOCO, RETORNO, FIM).map(batidas::hora)
+    return if (s == null) min(i, f) else min(i, s) + min(r, f)
+}
+
+fun trabalhadoAoVivoMin(batidas: List<Batida>, agora: LocalDateTime): Int {
+    val (i, s, r, f) = listOf(INICIO, SAIDA_ALMOCO, RETORNO, FIM).map(batidas::hora)
+    val aberto = when {
+        f != null -> null
+        r != null -> r
+        s == null -> i
+        else -> null
+    }
+    return trabalhadoMin(batidas) + min(aberto, agora).coerceAtLeast(0)
+}
+
+fun proximasBatidas(batidas: List<Batida>): List<TipoBatida> =
+    when (batidas.sortedBy { it.horario }.map { it.tipo }) {
+        emptyList<TipoBatida>() -> listOf(INICIO)
+        listOf(INICIO) -> listOf(SAIDA_ALMOCO, FIM)
+        listOf(INICIO, SAIDA_ALMOCO) -> listOf(RETORNO)
+        listOf(INICIO, SAIDA_ALMOCO, RETORNO) -> listOf(FIM)
+        else -> emptyList()
+    }
+
+fun sequenciaValida(batidas: List<Batida>): Boolean {
+    val ord = batidas.sortedBy { it.horario }
+    val tipos = ord.map { it.tipo }
+    val prefixo = listOf(INICIO, SAIDA_ALMOCO, RETORNO, FIM).take(tipos.size) == tipos || tipos == listOf(INICIO, FIM)
+    return prefixo && ord.zipWithNext().all { (a, b) -> a.horario < b.horario }
+}
+
+fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
+    val porDia = d.batidas.groupBy { it.dataJornada }
+    val abonados = d.abonos.map { it.data }.toSet()
+    val inicioUso = (d.batidas.map { it.dataJornada } + abonados).minOrNull() ?: hoje
+    val escala = d.escala.associateBy { it.diaSemana }
+    val limites = d.violacoes.filter { it.ativa }.associate { it.tipo to it.limiteMin }
+
+    return generateSequence(periodo.inicio) { it.plusDays(1) }.takeWhile { it <= periodo.fim }.map { data ->
+        val bs = porDia[data].orEmpty().sortedBy { it.horario }
+        val esc = escala[data.dayOfWeek]
+        val folga = esc?.folga == true
+        val meta = if (esc == null || folga) 0 else esc.minutosMin
+        val abono = data in abonados
+        val temFim = bs.any { it.tipo == FIM }
+        val trab = trabalhadoMin(bs)
+        val saldo = when {
+            data > hoje || data < inicioUso -> 0
+            data == hoje && !temFim -> 0 // D3
+            abono -> maxOf(0, trab - meta) // D1
+            else -> trab - meta
+        }
+        val estado = when {
+            data > hoje -> EstadoDia.FUTURO
+            data == hoje -> EstadoDia.HOJE // antes de ANTES_DO_USO: inicioUso pode ser futuro (abono lançado adiante)
+            data < inicioUso -> EstadoDia.ANTES_DO_USO
+            folga -> EstadoDia.FOLGA
+            abono -> EstadoDia.ABONO
+            bs.isEmpty() && meta > 0 -> EstadoDia.SEM_LANCAMENTO
+            saldo > 0 -> EstadoDia.POSITIVO
+            saldo < 0 -> EstadoDia.NEGATIVO
+            else -> EstadoDia.ZERO
+        }
+        val almoco = bs.hora(SAIDA_ALMOCO)?.let { s -> bs.hora(RETORNO)?.let { r -> min(s, r) } }
+        val violacoes = buildList {
+            limites[TipoViolacao.ALMOCO_ACIMA]?.let { if (almoco != null && almoco > it) add(TipoViolacao.ALMOCO_ACIMA) }
+            limites[TipoViolacao.ALMOCO_ABAIXO]?.let { if (almoco != null && almoco < it) add(TipoViolacao.ALMOCO_ABAIXO) }
+            limites[TipoViolacao.EXTRA_ACIMA]?.let { if (temFim && saldo > it) add(TipoViolacao.EXTRA_ACIMA) }
+        }
+        ResumoDia(data, estado, bs, trab, meta, saldo, violacoes, data < hoje && bs.isNotEmpty() && !temFim)
+    }.toList()
+}
+
+fun periodo(config: ConfigApp, hoje: LocalDate): Periodo {
+    if (config.periodoModo == PeriodoModo.ULTIMOS_30) return Periodo(hoje.minusDays(29), hoje)
+    fun cl(ym: YearMonth, dia: Int) = ym.atDay(dia.coerceIn(1, ym.lengthOfMonth()))
+    val mes = YearMonth.from(hoje)
+    var a = cl(mes, config.diaIni)
+    if (a > hoje) a = cl(mes.minusMonths(1), config.diaIni)
+    val mesA = YearMonth.from(a)
+    val b = if (config.diaFim >= config.diaIni) cl(mesA, config.diaFim) else cl(mesA.plusMonths(1), config.diaFim)
+    return Periodo(a, b)
+}
+
+fun resumoPeriodo(dias: List<ResumoDia>): ResumoPeriodo =
+    ResumoPeriodo(dias.count { it.batidas.isNotEmpty() }, dias.sumOf { it.saldoMin }, dias.sumOf { it.violacoes.size })
+
+fun avisos(hoje: LocalDate, d: Dados): List<Aviso> {
+    val p = periodo(d.config, hoje)
+    val lista = resumos(Periodo(p.inicio, minOf(p.fim, hoje)), hoje, d).flatMap { r ->
+        buildList {
+            r.violacoes.forEach { v ->
+                val minutos = if (v == TipoViolacao.EXTRA_ACIMA) r.saldoMin
+                else min(r.batidas.hora(SAIDA_ALMOCO), r.batidas.hora(RETORNO))
+                add(TipoAviso.valueOf(v.name) to minutos)
+            }
+            if (r.saldoMin < 0 && !r.semFinalizar) add(TipoAviso.HORA_FALTA to -r.saldoMin)
+            if (r.semFinalizar) add(TipoAviso.SEM_FINALIZAR to 0)
+        }.map { (t, m) -> Aviso(t, r.data, m, AvisoLido(t, r.data) in d.lidos) }
+    }
+    return lista.sortedWith(compareBy<Aviso> { it.lido }.thenByDescending { it.dataJornada })
+}

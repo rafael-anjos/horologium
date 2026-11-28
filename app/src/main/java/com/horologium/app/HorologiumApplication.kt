@@ -1,0 +1,25 @@
+package com.horologium.app
+
+import android.app.Application
+import androidx.room.Room
+import com.horologium.app.data.AppDatabase
+import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.sync.Nuvem
+import com.horologium.app.sync.observarFila
+import kotlinx.coroutines.MainScope
+
+class HorologiumApplication : Application() {
+    val db by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "horologium.db").addCallback(AppDatabase.seed).build() }
+    val repo by lazy { HorologiumRepository(db) }
+
+    /** null quando local.properties não tem SUPABASE_URL/ANON_KEY: sync desligado. */
+    val nuvem: Nuvem? by lazy {
+        if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_ANON_KEY.isBlank()) null
+        else Nuvem(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY, db)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (nuvem != null) observarFila(this, db.dao(), MainScope())
+    }
+}

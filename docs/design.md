@@ -1,0 +1,73 @@
+# Controle de Ponto Pessoal — Documento de Design (v0.2, 24/11/2026)
+
+Fonte: https://claude.ai/artifact/2vtryzFWRnU2thxUK5DeJk · Protótipo visual aprovado: `docs/prototype.html`.
+Decisão do MVP: Kotlin + Jetpack Compose + Room (no lugar de Flutter/sqflite); Supabase mantido como nuvem.
+
+## 1. Visão geral
+App mobile pessoal para controle de jornada. O usuário registra entrada e saída; o app calcula horas extras, horas faltas e violações definidas por ele. Meta: Play Store, app muito intuitivo.
+
+## 2. Objetivos
+- Registrar batidas de forma rápida e simples.
+- Calcular automaticamente o saldo entre extras e faltas.
+- Alertar sobre violações configuradas (ex.: almoço acima de 2h).
+- Preservar os dados mesmo se o app for desinstalado.
+- Intuitivo sem tutorial.
+
+## 3. Escopo
+Dentro: batidas (início, saída almoço, retorno, fim); escala semanal com horas mínimas por dia e folga; extras e faltas contadas separadamente com saldo; falta automática para dia da escala sem registro; abono com motivo; violações predeterminadas com limite ajustável e aviso de jornada sem finalizar; backup/sync na nuvem.
+Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
+
+## 4. Regras de negócio
+4.1 Escala: por dia da semana, horas mínimas ou "Folga" (ex.: seg–sex 8h, sáb 4h, dom folga). Folga não gera falta.
+4.2 Extras e faltas:
+- Saldo do dia = trabalhadas − mínimas da escala. Extras e faltas separadas; app exibe o saldo.
+- Trabalhadas contam só intervalos fechados: início→saída almoço e retorno→fim. Intervalo sem a batida que o fecha não conta.
+- Dia da escala sem nenhuma batida gera as horas mínimas como falta, automaticamente (sábado 4h não trabalhado = 4h de falta).
+- A falta é calculada, não gravada.
+4.3 Abono: dia abonado com motivo deixa de gerar falta.
+4.4 Violações: tipos fixos, usuário ajusta o limite. App avisa toda vez que uma jornada descumpre um limite.
+- Almoço acima de X (padrão 2h). Almoço abaixo de X (padrão 1h). Extra por jornada acima de X (padrão 2h).
+4.5 Batidas: após o início, o usuário escolhe a próxima: saída para almoço ou finalizar. Sábado (início e fim) e semana (4 batidas) usam o mesmo mecanismo.
+- Jornada sem finalizar: no dia seguinte o app avisa. Enquanto isso, o dia conta só intervalos fechados.
+- O usuário pode alterar o horário de qualquer batida e lançar finalização retroativa. O dia é recalculado.
+- Toda batida alterada ou lançada retroativamente recebe a marca "editada".
+
+## 5. Arquitetura
+5.2 SQLite é a fonte de verdade. Uma fila de sync envia alterações direto ao Supabase. Ao reinstalar, o app recupera a cópia da nuvem. Um único celular: sem resolução de conflitos.
+5.3 Até 100 mil usuários; cada usuário só vê os próprios dados.
+5.4 Modelo de dados — o app guarda só escala, batidas, abonos e configurações; o resto é calculado.
+
+| Tabela | O que guarda |
+|---|---|
+| escala_dia | Dia da semana, horas mínimas (min) e se é folga |
+| batida | Data da jornada, tipo (início, saída almoço, retorno, fim), horário e marca editada |
+| abono | Data e motivo |
+| config_violacao | Tipo (almoco_acima, almoco_abaixo, extra_acima), limite em min e se está ativa |
+| fila_sync | O que mudou e ainda não subiu |
+| aviso_lido | Tipo do aviso e data da jornada, só para avisos lidos |
+| config_app | Período dos cards da tela inicial (padrão 30 dias) |
+
+Padrões: almoço acima 120, abaixo 60, extra acima 120. A data da jornada fica gravada na batida (não derivada do horário), para o dia não mudar ao editar perto da meia-noite.
+Nunca gravado: trabalhadas, saldo, extras/faltas do dia; falta automática (dia da escala, sem folga, sem abono, sem batida); jornada sem finalizar; violações (almoço só avaliado com saída e retorno; extra avaliada por jornada).
+
+5.5 Estado do dia (pílula), primeira condição que se aplicar:
+1. É hoje → borda azul
+2. Folga na escala → cinza tracejada
+3. Abono lançado → cinza
+4. Dia da escala sem batida e sem abono → vermelha cheia
+5. Trabalhado, saldo positivo → preta com borda verde
+6. Trabalhado, saldo negativo → preta com borda vermelha
+7. Trabalhado, saldo zero → preta
+
+Inbox: três tipos de aviso — violação, hora falta na última jornada encerrada, jornada sem finalizar. Não lidos se acumulam. O app calcula os avisos e guarda só o lido (tipo + data); se uma correção faz o aviso deixar de valer, ele some.
+
+## 6. UX
+- Registrar batida com o mínimo de toques. Saldo, faltas e violações visíveis na tela principal. Configuração simples.
+6.1 Tela inicial: topo com horário, dia da semana, data e botão central de batida. Sem jornada aberta, a primeira batida é o início. Depois do início, dois botões lado a lado: "Almoço" e "Finalizar". Depois da saída, só "Retorno"; depois dele, só "Finalizar". Três cards: saldo, dias trabalhados, violações no período (padrão 30 dias). Card do período com uma pílula por dia e total de dias trabalhados. Dois cards: inbox de avisos e minigráfico de barras da semana. Navegação inferior: início, histórico, perfil.
+6.2 Fluxo: detalhes sobem como cards sobrepostos com fundo translúcido e borrado.
+- Pílula → detalhe do dia; "ver todas" → avisos; card da semana → detalhe das horas.
+- Detalhe do dia: componente único (aberto por pílula, aviso ou histórico). Permite abono, corrigir batida e lançar batida. Toda alteração recebe "editada"; ordem impossível de batidas é rejeitada (ex.: retorno antes da saída).
+- Avisos: não lidos primeiro. Tocar leva ao dia e marca como lido.
+- Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe.
+- Perfil: escala, violações, período dos cards e tema (claro/escuro).
+6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões pretos, tipografia em dois níveis (rótulo pequeno cinza, número grande). Cor só para status (verde, vermelho, azul). Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque.

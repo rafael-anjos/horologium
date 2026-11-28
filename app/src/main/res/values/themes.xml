@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- windowBackground = token bg, evita flash na abertura -->
+    <style name="Theme.Horologium" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F2F0</item>
+    </style>
+</resources>

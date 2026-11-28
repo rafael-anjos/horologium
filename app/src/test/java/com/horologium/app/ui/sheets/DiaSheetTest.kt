@@ -1,0 +1,118 @@
+package com.horologium.app.ui.sheets
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.horologium.app.data.AppDatabase
+import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.domain.Abono
+import com.horologium.app.domain.TipoBatida.FIM
+import com.horologium.app.domain.TipoBatida.INICIO
+import com.horologium.app.ui.HorologiumViewModel
+import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+// Toque injetado não chega à janela do ModalBottomSheet no Robolectric; a ação semântica chama o mesmo onClick.
+private fun SemanticsNodeInteraction.toque() = performSemanticsAction(SemanticsActions.OnClick)
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rUS-w411dp-h891dp")
+class DiaSheetTest {
+    @get:Rule val rule = createComposeRule()
+    private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
+        .addCallback(AppDatabase.seed).build()
+    private val repo = HorologiumRepository(db)
+    private val dia = LocalDate.of(2026, 11, 23) // segunda, meta 8h
+
+    @After fun fecha() = db.close()
+
+    private fun batidas() = runBlocking { repo.dados.first().batidas.sortedBy { it.horario } }
+
+    private fun abrir() {
+        runBlocking {
+            repo.lancarBatida(dia, INICIO, dia.atTime(8, 0))
+            repo.lancarBatida(dia, FIM, dia.atTime(17, 0))
+        }
+        val vm = HorologiumViewModel(repo)
+        rule.setContent {
+            HorologiumTheme {
+                val d by vm.dados.collectAsState() // stateIn no Main: o Flow do Room emite em thread de IO
+                d?.let { DiaSheet(dia, it, dia.plusDays(2), vm::corrigirBatida, vm::lancarBatida, vm::abonar, vm::removerAbono) {} }
+            }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Fim do expediente")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun corrigirFimParaAntesDoInicioMostraErroSemAlterar() {
+        abrir()
+        val antes = batidas()
+        rule.onAllNodesWithContentDescription("Corrigir batida")[1].toque() // FIM 17:00
+        rule.onNodeWithContentDescription("7 hours").toque() // mostrador do TimePicker (locale fixo em en-US no @Config): 07:00, antes do INICIO 08:00
+        rule.onNodeWithText("Salvar").toque()
+
+        rule.onNodeWithText(ERRO_ORDEM).assertExists()
+        rule.waitForIdle()
+        assertEquals(antes, batidas())
+    }
+
+    @Test fun validacaoLocalNaoChamaAcaoComOrdemImpossivel() {
+        abrir()
+        val bs = batidas()
+        var chamou = false
+        val depois = dia.plusDays(2).atStartOfDay()
+        assertEquals(ERRO_ORDEM, corrigir(bs, bs[1], dia.atTime(7, 0), depois) { _, _ -> chamou = true })
+        assertEquals(ERRO_ORDEM, lancar(bs, dia, INICIO, dia.atTime(9, 0), depois) { _, _, _ -> chamou = true })
+        assertEquals(false, chamou)
+        assertNull(corrigir(bs, bs[1], dia.atTime(18, 0), depois) { _, _ -> chamou = true })
+        assertEquals(true, chamou)
+    }
+
+    @Test fun horarioFuturoDeHojeRejeitadoSemChamarAcao() {
+        val agora = dia.atTime(10, 0) // "hoje" às 10h
+        val inicio = com.horologium.app.domain.Batida("i", dia, INICIO, dia.atTime(8, 0))
+        var chamou = false
+        assertEquals(ERRO_FUTURO, lancar(listOf(inicio), dia, FIM, dia.atTime(18, 0), agora) { _, _, _ -> chamou = true })
+        assertEquals(ERRO_FUTURO, corrigir(listOf(inicio), inicio, dia.atTime(10, 1), agora) { _, _ -> chamou = true })
+        assertEquals(false, chamou)
+        assertNull(lancar(listOf(inicio), dia, FIM, agora, agora) { _, _, _ -> chamou = true }) // exatamente agora vale
+        assertEquals(true, chamou)
+    }
+
+    @Test fun abonoExigeMotivoEGrava() {
+        abrir()
+        rule.onNodeWithText("Abono").toque()
+        rule.onNodeWithText("Salvar abono").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performTextInput("   ")
+        rule.onNodeWithText("Salvar abono").assertIsNotEnabled()
+
+        rule.onNode(hasSetTextAction()).performTextInput("Atestado")
+        rule.onNodeWithText("Salvar abono").assertIsEnabled().toque()
+
+        rule.waitUntil(5_000) { runBlocking { repo.dados.first().abonos } == listOf(Abono(dia, "   Atestado".trim())) }
+        rule.onNodeWithText("Remover abono").assertExists()
+        rule.onNodeWithText("Motivo: Atestado").assertExists()
+    }
+}

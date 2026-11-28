@@ -1,0 +1,380 @@
+package com.horologium.app.domain
+
+import com.horologium.app.domain.TipoBatida.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+class CalculoTest {
+    // 2026-11-22 domingo, 23 segunda ... 28 sábado
+    private val dom = LocalDate.of(2026, 11, 22)
+    private val seg = LocalDate.of(2026, 11, 23)
+    private val ter = LocalDate.of(2026, 11, 24)
+    private val qua = LocalDate.of(2026, 11, 25)
+    private val sab = LocalDate.of(2026, 11, 21)
+
+    private val escala = DayOfWeek.values().map {
+        when (it) {
+            DayOfWeek.SATURDAY -> EscalaDia(it, 240, false)
+            DayOfWeek.SUNDAY -> EscalaDia(it, 0, true)
+            else -> EscalaDia(it, 480, false)
+        }
+    }
+    private val violacoes = listOf(
+        ConfigViolacao(TipoViolacao.ALMOCO_ACIMA, 120),
+        ConfigViolacao(TipoViolacao.ALMOCO_ABAIXO, 60),
+        ConfigViolacao(TipoViolacao.EXTRA_ACIMA, 120),
+    )
+
+    private var seq = 0
+    private fun b(dia: LocalDate, tipo: TipoBatida, hhmm: String) =
+        Batida("b${seq++}", dia, tipo, dia.atTime(LocalTime.parse(hhmm)))
+
+    private fun jornada(dia: LocalDate, vararg h: String) =
+        listOf(INICIO, SAIDA_ALMOCO, RETORNO, FIM).zip(h).map { (t, x) -> b(dia, t, x) }
+
+    private fun inicioFim(dia: LocalDate, i: String, f: String) = listOf(b(dia, INICIO, i), b(dia, FIM, f))
+
+    private fun dados(
+        batidas: List<Batida> = emptyList(),
+        abonos: List<Abono> = emptyList(),
+        lidos: Set<AvisoLido> = emptySet(),
+        esc: List<EscalaDia> = escala,
+        vio: List<ConfigViolacao> = violacoes,
+        config: ConfigApp = ConfigApp(),
+    ) = Dados(esc, batidas, abonos, vio, lidos, config)
+
+    private fun dia(data: LocalDate, hoje: LocalDate, d: Dados) =
+        resumos(Periodo(data, data), hoje, d).single()
+
+    // trabalhado / saldo
+
+    @Test fun quatroBatidas_08a12_13a17_trabalha480_saldoZero() {
+        val bs = jornada(seg, "08:00", "12:00", "13:00", "17:00")
+        assertEquals(480, trabalhadoMin(bs))
+        val r = dia(seg, qua, dados(bs))
+        assertEquals(480, r.trabalhadoMin)
+        assertEquals(480, r.metaMin)
+        assertEquals(0, r.saldoMin)
+        assertEquals(EstadoDia.ZERO, r.estado)
+        assertFalse(r.semFinalizar)
+    }
+
+    @Test fun sabado_duasBatidas_meta240() {
+        val bs = listOf(b(sab, INICIO, "08:00"), b(sab, FIM, "12:00"))
+        val r = dia(sab, qua, dados(bs))
+        assertEquals(240, r.trabalhadoMin)
+        assertEquals(240, r.metaMin)
+        assertEquals(0, r.saldoMin)
+    }
+
+    @Test fun jornadaAberta_ISR_contaSoIS_eSemFinalizarNoDiaSeguinte() {
+        val bs = jornada(seg, "08:00", "12:00", "13:00")
+        assertEquals(240, trabalhadoMin(bs))
+        val noDia = dia(seg, seg, dados(bs))
+        assertEquals(EstadoDia.HOJE, noDia.estado)
+        assertFalse(noDia.semFinalizar)
+        val depois = dia(seg, ter, dados(bs))
+        assertTrue(depois.semFinalizar)
+        assertEquals(240, depois.trabalhadoMin)
+        assertEquals(-240, depois.saldoMin)
+        assertEquals(EstadoDia.NEGATIVO, depois.estado)
+    }
+
+    @Test fun diaPassadoSemBatidaSemAbono_faltaAutomatica() {
+        val d = dados(jornada(seg, "08:00", "12:00", "13:00", "17:00"))
+        val r = dia(ter, qua, d)
+        assertEquals(EstadoDia.SEM_LANCAMENTO, r.estado)
+        assertEquals(-480, r.saldoMin)
+    }
+
+    @Test fun abono_semBatida_saldoZero() {
+        val d = dados(jornada(seg, "08:00", "17:00"), abonos = listOf(Abono(ter, "médico")))
+        val r = dia(ter, qua, d)
+        assertEquals(EstadoDia.ABONO, r.estado)
+        assertEquals(0, r.saldoMin)
+    }
+
+    @Test fun abono_trabalhouMenosQueMeta_saldoZero() {
+        val d = dados(jornada(ter, "08:00", "10:00"), abonos = listOf(Abono(ter, "médico")))
+        assertEquals(0, dia(ter, qua, d).saldoMin)
+    }
+
+    @Test fun abono_trabalhouMaisQueMeta_saldoExtra() {
+        val d = dados(inicioFim(ter, "08:00", "17:00"), abonos = listOf(Abono(ter, "médico")))
+        val r = dia(ter, qua, d)
+        assertEquals(EstadoDia.ABONO, r.estado)
+        assertEquals(60, r.saldoMin)
+    }
+
+    @Test fun folgaTrabalhada_viraExtra() {
+        val r = dia(dom, qua, dados(listOf(b(dom, INICIO, "08:00"), b(dom, FIM, "10:00"))))
+        assertEquals(EstadoDia.FOLGA, r.estado)
+        assertEquals(0, r.metaMin)
+        assertEquals(120, r.saldoMin)
+    }
+
+    @Test fun folgaSemBatida_naoGeraFalta() {
+        val r = dia(dom, qua, dados(jornada(sab, "08:00", "12:00")))
+        assertEquals(EstadoDia.FOLGA, r.estado)
+        assertEquals(0, r.saldoMin)
+    }
+
+    @Test fun semEscalaParaODia_meta0SemExcecao() {
+        val d = dados(jornada(ter, "08:00", "09:00"), esc = emptyList())
+        val r = dia(ter, qua, d)
+        assertEquals(0, r.metaMin)
+        assertEquals(60, r.saldoMin)
+    }
+
+    // D3 e prioridade de estados
+
+    @Test fun hojeSemFim_saldoZero() {
+        val r = dia(qua, qua, dados(listOf(b(qua, INICIO, "08:00"))))
+        assertEquals(EstadoDia.HOJE, r.estado)
+        assertEquals(0, r.saldoMin)
+    }
+
+    @Test fun hojeComFim_entraNoSaldo() {
+        val r = dia(qua, qua, dados(inicioFim(qua, "08:00", "18:00")))
+        assertEquals(EstadoDia.HOJE, r.estado)
+        assertEquals(120, r.saldoMin)
+    }
+
+    @Test fun hojeSemBatida_naoEFalta() {
+        val r = dia(qua, qua, dados(jornada(seg, "08:00", "17:00")))
+        assertEquals(EstadoDia.HOJE, r.estado)
+        assertEquals(0, r.saldoMin)
+    }
+
+    @Test fun hojeTemPrioridadeSobreFolga() {
+        assertEquals(EstadoDia.HOJE, dia(dom, dom, dados(jornada(sab, "08:00", "12:00"))).estado)
+    }
+
+    @Test fun hojeTemPrioridadeSobreAntesDoUso() {
+        // único dado é um abono futuro: inicioUso > hoje
+        val d = dados(abonos = listOf(Abono(qua.plusDays(3), "férias")))
+        assertEquals(EstadoDia.HOJE, dia(qua, qua, d).estado)
+    }
+
+    @Test fun futuro_eAntesDoUso() {
+        val d = dados(jornada(ter, "08:00", "17:00"))
+        val antes = dia(seg, qua, d)
+        assertEquals(EstadoDia.ANTES_DO_USO, antes.estado)
+        assertEquals(0, antes.saldoMin)
+        assertEquals(EstadoDia.ANTES_DO_USO, dia(dom, qua, d).estado) // folga antes do uso
+        val fut = dia(qua.plusDays(1), qua, d)
+        assertEquals(EstadoDia.FUTURO, fut.estado)
+        assertEquals(0, fut.saldoMin)
+    }
+
+    @Test fun inicioUsoSemDados_eHoje() {
+        assertEquals(EstadoDia.ANTES_DO_USO, dia(ter, qua, dados()).estado)
+    }
+
+    @Test fun inicioUso_consideraAbono() {
+        val d = dados(abonos = listOf(Abono(seg, "x")))
+        assertEquals(EstadoDia.SEM_LANCAMENTO, dia(ter, qua, d).estado)
+        assertEquals(EstadoDia.ANTES_DO_USO, dia(sab, qua, d).estado)
+    }
+
+    @Test fun folgaTemPrioridadeSobreAbono() {
+        val d = dados(jornada(sab, "08:00", "12:00"), abonos = listOf(Abono(dom, "x")))
+        assertEquals(EstadoDia.FOLGA, dia(dom, qua, d).estado)
+    }
+
+    @Test fun positivoENegativo() {
+        val d = dados(inicioFim(seg, "08:00", "17:30") + inicioFim(ter, "08:00", "15:00"))
+        assertEquals(EstadoDia.POSITIVO, dia(seg, qua, d).estado)
+        assertEquals(EstadoDia.NEGATIVO, dia(ter, qua, d).estado)
+    }
+
+    @Test fun resumos_umPorDiaCrescente() {
+        val rs = resumos(Periodo(dom, qua), qua, dados())
+        assertEquals(listOf(dom, seg, ter, qua), rs.map { it.data })
+    }
+
+    // violações
+
+    private fun vios(vararg h: String) =
+        dia(seg, qua, dados(jornada(seg, *h))).violacoes
+
+    @Test fun almocoAcima_limiteExato() {
+        assertEquals(emptyList<TipoViolacao>(), vios("08:00", "12:00", "14:00", "18:00"))
+        assertEquals(listOf(TipoViolacao.ALMOCO_ACIMA), vios("08:00", "12:00", "14:01", "18:01"))
+    }
+
+    @Test fun almocoAbaixo_limiteExato() {
+        assertEquals(emptyList<TipoViolacao>(), vios("08:00", "12:00", "13:00", "17:00"))
+        assertEquals(listOf(TipoViolacao.ALMOCO_ABAIXO), vios("08:00", "12:00", "12:59", "16:59"))
+    }
+
+    @Test fun extraAcima_limiteExato() {
+        assertEquals(emptyList<TipoViolacao>(), vios("08:00", "12:00", "13:00", "19:00"))
+        assertEquals(listOf(TipoViolacao.EXTRA_ACIMA), vios("08:00", "12:00", "13:00", "19:01"))
+    }
+
+    @Test fun extraSemFim_naoViola() {
+        assertEquals(emptyList<TipoViolacao>(), vios("06:00", "12:00", "13:00"))
+        // saldo +180 > limite 120, mas sem FIM não há EXTRA_ACIMA
+        val r = dia(seg, qua, dados(jornada(seg, "06:00", "17:00")))
+        assertEquals(180, r.saldoMin)
+        assertEquals(emptyList<TipoViolacao>(), r.violacoes)
+    }
+
+    @Test fun almocoSemRetorno_naoViola() {
+        assertEquals(emptyList<TipoViolacao>(), vios("08:00", "08:10"))
+        assertEquals(emptyList<TipoViolacao>(), dia(seg, ter, dados(jornada(seg, "08:00", "08:10"))).violacoes)
+    }
+
+    @Test fun violacaoInativa_ignorada() {
+        val d = dados(jornada(seg, "08:00", "12:00", "12:30", "16:30"),
+            vio = listOf(ConfigViolacao(TipoViolacao.ALMOCO_ABAIXO, 60, ativa = false)))
+        assertEquals(emptyList<TipoViolacao>(), dia(seg, qua, d).violacoes)
+    }
+
+    // sequenciaValida / proximasBatidas
+
+    @Test fun sequenciaValida_aceitaPrefixos() {
+        assertTrue(sequenciaValida(emptyList()))
+        assertTrue(sequenciaValida(jornada(seg, "08:00")))
+        assertTrue(sequenciaValida(jornada(seg, "08:00", "12:00", "13:00", "17:00")))
+        assertTrue(sequenciaValida(listOf(b(seg, INICIO, "08:00"), b(seg, FIM, "12:00"))))
+    }
+
+    @Test fun sequenciaValida_rejeitaRetornoAntesDaSaida() {
+        assertFalse(sequenciaValida(listOf(b(seg, INICIO, "08:00"), b(seg, SAIDA_ALMOCO, "12:00"), b(seg, RETORNO, "11:00"))))
+    }
+
+    @Test fun sequenciaValida_rejeitaDuplicado() {
+        assertFalse(sequenciaValida(listOf(b(seg, INICIO, "08:00"), b(seg, INICIO, "09:00"))))
+    }
+
+    @Test fun sequenciaValida_rejeitaFimAposSaidaSemRetorno() {
+        assertFalse(sequenciaValida(listOf(b(seg, INICIO, "08:00"), b(seg, SAIDA_ALMOCO, "12:00"), b(seg, FIM, "17:00"))))
+    }
+
+    @Test fun sequenciaValida_rejeitaHorarioIgualOuSemInicio() {
+        assertFalse(sequenciaValida(listOf(b(seg, INICIO, "08:00"), b(seg, FIM, "08:00"))))
+        assertFalse(sequenciaValida(listOf(b(seg, FIM, "08:00"))))
+    }
+
+    @Test fun proximasBatidas_todosOsEstados() {
+        assertEquals(listOf(INICIO), proximasBatidas(emptyList()))
+        assertEquals(listOf(SAIDA_ALMOCO, FIM), proximasBatidas(jornada(seg, "08:00")))
+        assertEquals(listOf(RETORNO), proximasBatidas(jornada(seg, "08:00", "12:00")))
+        assertEquals(listOf(FIM), proximasBatidas(jornada(seg, "08:00", "12:00", "13:00")))
+        assertEquals(emptyList<TipoBatida>(), proximasBatidas(jornada(seg, "08:00", "12:00", "13:00", "17:00")))
+        assertEquals(emptyList<TipoBatida>(), proximasBatidas(listOf(b(seg, INICIO, "08:00"), b(seg, FIM, "12:00"))))
+    }
+
+    // trabalhadoAoVivoMin
+
+    @Test fun trabalhadoAoVivo_somaIntervaloAberto() {
+        val agora = seg.atTime(10, 30)
+        assertEquals(0, trabalhadoAoVivoMin(emptyList(), agora))
+        assertEquals(150, trabalhadoAoVivoMin(jornada(seg, "08:00"), agora))
+        assertEquals(240, trabalhadoAoVivoMin(jornada(seg, "08:00", "12:00"), seg.atTime(12, 40)))
+        assertEquals(270, trabalhadoAoVivoMin(jornada(seg, "08:00", "12:00", "13:00"), seg.atTime(13, 30)))
+        assertEquals(480, trabalhadoAoVivoMin(jornada(seg, "08:00", "12:00", "13:00", "17:00"), seg.atTime(20, 0)))
+    }
+
+    // periodo
+
+    @Test fun periodo_ultimos30() {
+        assertEquals(Periodo(qua.minusDays(29), qua), periodo(ConfigApp(), qua))
+    }
+
+    private fun custom(ini: Int, fim: Int) = ConfigApp(PeriodoModo.CUSTOM, ini, fim)
+    private fun d(y: Int, m: Int, dd: Int) = LocalDate.of(y, m, dd)
+
+    @Test fun periodo_custom_inicioNoMesAtual() {
+        assertEquals(Periodo(d(2026, 11, 21), d(2026, 12, 20)), periodo(custom(21, 20), d(2026, 11, 25)))
+    }
+
+    @Test fun periodo_custom_inicioAindaNaoChegou_usaMesAnterior() {
+        assertEquals(Periodo(d(2026, 10, 21), d(2026, 11, 20)), periodo(custom(21, 20), d(2026, 11, 10)))
+    }
+
+    @Test fun periodo_custom_viradaDeAno() {
+        assertEquals(Periodo(d(2025, 12, 21), d(2026, 1, 20)), periodo(custom(21, 20), d(2026, 1, 5)))
+    }
+
+    @Test fun periodo_custom_mesmoMes() {
+        assertEquals(Periodo(d(2026, 11, 1), d(2026, 11, 30)), periodo(custom(1, 31), d(2026, 11, 25)))
+    }
+
+    @Test fun periodo_custom_dia31EmFevereiro() {
+        assertEquals(Periodo(d(2027, 2, 1), d(2027, 2, 28)), periodo(custom(1, 31), d(2027, 2, 10)))
+        assertEquals(Periodo(d(2027, 1, 31), d(2027, 2, 28)), periodo(custom(31, 30), d(2027, 2, 10)))
+        assertEquals(Periodo(d(2027, 2, 28), d(2027, 3, 30)), periodo(custom(31, 30), d(2027, 2, 28)))
+    }
+
+    // resumoPeriodo
+
+    @Test fun resumoPeriodo_somaDiasSaldoEViolacoes() {
+        val d = dados(jornada(seg, "08:00", "12:00", "12:30", "16:30") + jornada(ter, "08:00", "12:00"))
+        val r = resumoPeriodo(resumos(Periodo(dom, qua), qua, d))
+        assertEquals(ResumoPeriodo(diasTrabalhados = 2, saldoMin = -240, violacoes = 1), r)
+    }
+
+    // avisos
+
+    @Test fun avisos_tiposMinutosEOrdem() {
+        val bs = jornada(seg, "08:00", "12:00", "14:30", "18:30") + // almoço 150, saldo 0
+            // ter: dia útil sem batida → falta automática 480
+            listOf(b(qua, INICIO, "08:00"))                        // hoje sem FIM: nada
+        val lidos = setOf(AvisoLido(TipoAviso.ALMOCO_ACIMA, seg))
+        val av = avisos(qua, dados(bs, lidos = lidos))
+        assertEquals(
+            listOf(
+                Aviso(TipoAviso.HORA_FALTA, ter, 480, false),
+                Aviso(TipoAviso.ALMOCO_ACIMA, seg, 150, true),
+            ),
+            av,
+        )
+    }
+
+    @Test fun avisos_naoLidosPrimeiroDepoisDataDesc() {
+        val bs = inicioFim(seg, "08:00", "12:00") + inicioFim(ter, "08:00", "12:00")
+        val av = avisos(qua, dados(bs, lidos = setOf(AvisoLido(TipoAviso.HORA_FALTA, ter))))
+        assertEquals(listOf(seg to false, ter to true), av.map { it.dataJornada to it.lido })
+    }
+
+    @Test fun avisos_naoLidosEmDataDecrescente() {
+        val bs = inicioFim(seg, "08:00", "12:00") + inicioFim(ter, "08:00", "12:00")
+        assertEquals(listOf(ter, seg), avisos(qua, dados(bs)).map { it.dataJornada })
+    }
+
+    @Test fun avisos_semFinalizarEExtra() {
+        val bs = jornada(seg, "06:00", "12:00", "13:00") + jornada(ter, "06:00", "12:00", "13:00", "19:00")
+        val av = avisos(qua, dados(bs))
+        assertTrue(Aviso(TipoAviso.SEM_FINALIZAR, seg, 0, false) in av)
+        assertTrue(Aviso(TipoAviso.EXTRA_ACIMA, ter, 240, false) in av)
+        assertFalse(av.any { it.tipo == TipoAviso.HORA_FALTA && it.dataJornada == seg })
+    }
+
+    @Test fun avisos_somemAposCorrecao() {
+        val antes = jornada(ter, "08:00", "12:00", "13:00")
+        val lidos = setOf(AvisoLido(TipoAviso.SEM_FINALIZAR, ter))
+        assertTrue(Aviso(TipoAviso.SEM_FINALIZAR, ter, 0, true) in avisos(qua, dados(antes, lidos = lidos)))
+        val depois = antes + b(ter, FIM, "17:00")
+        assertEquals(emptyList<Aviso>(), avisos(qua, dados(depois, lidos = lidos)))
+    }
+
+    @Test fun avisos_hojeComFimAbaixoDaMeta_horaFalta() {
+        val av = avisos(qua, dados(inicioFim(qua, "08:00", "12:00")))
+        assertEquals(listOf(Aviso(TipoAviso.HORA_FALTA, qua, 240, false)), av)
+    }
+
+    @Test fun avisos_soDentroDoPeriodoAteHoje() {
+        val config = custom(24, 23) // 24/11 até 23/12
+        val bs = inicioFim(seg, "08:00", "12:00") + inicioFim(ter, "08:00", "12:00")
+        val av = avisos(qua, dados(bs, config = config))
+        assertEquals(listOf(ter), av.map { it.dataJornada })
+    }
+}
