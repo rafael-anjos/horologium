@@ -13,6 +13,10 @@ Estado atual: o MVP está aprovado, com 101 testes Android e 27 de SQL, e gera o
    - Definir Site URL e Redirect URLs. Sem isso, o link de confirmação do e-mail cai numa página vazia. Uma página estática simples de "e-mail confirmado" resolve.
 4. Conferir que o "Max Rows" do PostgREST continua ≥ 1000. A restauração pagina e funciona com qualquer valor, mas valores menores geram mais requisições.
 5. **[bloqueia]** Fazer o teste manual de isolamento com 2 contas e de restauração após reinstalar (README, passo 6), usando o APK de debug apontado para o projeto.
+6. **[bloqueia]** Aplicar `0002_excluir_conta.sql` e conferir que `select has_table_privilege('postgres','auth.users','delete');` retorna `true`. Se retornar `false`, a migration não funciona nesse projeto. Nesse caso, troque a função por uma Edge Function que use a service_role e chame `auth.admin.deleteUser`; a service_role fica só no servidor, nunca no app. Depois, teste "Excluir conta" de ponta a ponta.
+7. Escolher a região do projeto. São Paulo (sa-east-1) evita a transferência internacional de dados prevista na LGPD.
+
+> Fase 2, já feito na branch `fase2-play-store`: exclusão de conta (app + `0002`), ícone adaptativo, `dataExtractionRules` e os rascunhos `docs/privacidade.md` e `docs/exclusao-de-conta.md`. Pendentes: targetSdk 36, que precisa da sua autorização para baixar o SDK, e licença das fontes, que é decisão sua.
 
 ## Fase 2: Itens exigidos pela Play Store que faltam no app
 1. **[bloqueia] Exclusão de conta.** A Play exige que o usuário consiga excluir a conta pelo app e também por um link na web.

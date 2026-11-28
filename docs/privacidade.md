@@ -1,0 +1,40 @@
+# Política de Privacidade: Horologium
+
+_Rascunho. Revise, preencha os campos entre [colchetes] e publique numa URL pública antes de enviar o app à Play Store._
+
+Última atualização: [data]
+
+O Horologium é um app pessoal de controle de ponto, mantido por [nome do responsável] ("nós"). Esta política explica quais dados o app trata e por quê. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).
+
+## Quais dados tratamos
+- **Registros de ponto e configurações:** horários de batida, abonos e o motivo informado, escala semanal, limites de violação, período dos cards e tema.
+- **E-mail e senha:** só se você criar uma conta para fazer backup. A senha é gerenciada pelo serviço de autenticação e nós não temos acesso a ela.
+- **Dados técnicos de conexão:** endereço IP, data e hora de acesso. São registrados pelo provedor da nuvem por segurança, só quando você usa a conta.
+
+Não coletamos localização, contatos, fotos, identificadores de publicidade nem dados de terceiros. O app não tem anúncios.
+
+## Onde os dados ficam
+- **No seu aparelho:** todos os registros ficam guardados localmente. O app funciona sem conta e sem internet.
+- **Na nuvem, só se você entrar com uma conta:** uma cópia dos registros é enviada ao Supabase (supabase.com), que armazena os dados e faz a autenticação. A conexão é criptografada (HTTPS). Cada conta só acessa os próprios dados. Os servidores ficam em [região do projeto Supabase, ex.: São Paulo (sa-east-1) ou EUA]. Se ficarem fora do Brasil, a transferência internacional segue o art. 33 da LGPD.
+- O backup automático do Android está desativado no app.
+
+## Para que usamos os dados
+Só para o próprio app funcionar: calcular horas, saldo e violações, e restaurar seus registros se você reinstalar o app ou trocar de aparelho. Não vendemos, não compartilhamos nem usamos seus dados para publicidade.
+
+## Por quanto tempo guardamos
+Os dados na nuvem ficam guardados enquanto a conta existir. Quando você exclui a conta, o backup na nuvem é apagado. Os dados no aparelho ficam lá até você apagar os dados do app ou desinstalá-lo.
+
+## Seus direitos (LGPD)
+Você pode acessar, corrigir e excluir seus dados a qualquer momento:
+- **Corrigir:** pelo próprio app, editando batidas, abonos e configurações.
+- **Excluir a conta e o backup:** no app, em Perfil → Conta → Excluir conta. Também é possível pedir pela web; veja [docs/exclusao-de-conta.md](exclusao-de-conta.md), a página pública em [URL].
+- **Dúvidas ou outros pedidos:** [e-mail de contato].
+
+## Crianças
+O app não é destinado a menores de 13 anos.
+
+## Mudanças nesta política
+Se esta política mudar, a nova versão será publicada nesta página com a data atualizada.
+
+## Contato
+[nome do responsável] · [e-mail de contato]

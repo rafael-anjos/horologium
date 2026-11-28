@@ -1,6 +1,7 @@
 package com.horologium.app.ui.profile
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,11 +21,15 @@ class ContaCardTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private var saidas = 0
     private var tentativas = 0
+    private var exclusoes = 0
+    private var falharExclusao = false
 
     @Before fun zera() { PortaLogin.pedido = false }
 
     private fun abrir(email: String?, pendentes: Int) = rule.setContent {
-        HorologiumTheme(Tema.CLARO) { ContaConteudo(email, pendentes, { saidas++ }, { tentativas++ }) }
+        HorologiumTheme(Tema.CLARO) {
+            ContaConteudo(email, pendentes, { saidas++ }, { tentativas++ }) { exclusoes++; if (falharExclusao) error("rede") }
+        }
     }
 
     @Test fun deslogadoAbreOLogin() {
@@ -48,5 +53,39 @@ class ContaCardTest {
         rule.onNodeWithText("Sair").performClick()
         assertEquals(1, saidas)
         rule.onNodeWithText("Aguarde o envio das alterações antes de sair").assertDoesNotExist()
+    }
+
+    @Test fun cancelarExclusaoNaoChamaNada() {
+        abrir("a@b.com", 0)
+        rule.onNodeWithText("Excluir conta").performClick()
+        rule.onNodeWithText("Não dá para desfazer", substring = true).assertExists()
+        rule.onNodeWithText("Cancelar").performClick()
+        rule.onNodeWithText("Não dá para desfazer", substring = true).assertDoesNotExist()
+        assertEquals(0, exclusoes)
+        assertEquals(0, saidas)
+    }
+
+    @Test fun confirmarExclusaoChamaExcluir() {
+        abrir("a@b.com", 0)
+        rule.onNodeWithText("Excluir conta").performClick()
+        rule.onNodeWithText("Excluir").performClick()
+        rule.waitForIdle()
+        assertEquals(1, exclusoes)
+    }
+
+    @Test fun falhaNaExclusaoMostraErroNoCard() {
+        falharExclusao = true
+        abrir("a@b.com", 0)
+        rule.onNodeWithText("Excluir conta").performClick()
+        rule.onNodeWithText("Excluir").performClick()
+        rule.onNodeWithText("Não foi possível excluir a conta", substring = true).assertExists()
+    }
+
+    @Test fun excluindoDesabilitaOsBotoes() {
+        rule.setContent { HorologiumTheme(Tema.CLARO) { ContaConteudo("a@b.com", 0, {}, {}) { kotlinx.coroutines.awaitCancellation() } } }
+        rule.onNodeWithText("Excluir conta").performClick()
+        rule.onNodeWithText("Excluir").performClick()
+        rule.onNodeWithText("Excluindo conta…").assertIsNotEnabled()
+        rule.onNodeWithText("Sair").assertIsNotEnabled()
     }
 }

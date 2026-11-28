@@ -44,7 +44,7 @@ Sem as chaves do Supabase o app funciona 100% offline.
 
 ## Ligar a um projeto Supabase
 1. Crie um projeto em supabase.com.
-2. Aplique a migration: cole `supabase/migrations/0001_init.sql` no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto).
+2. Aplique as migrations em ordem: cole `supabase/migrations/0001_init.sql` e depois `supabase/migrations/0002_excluir_conta.sql` no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
 3. Em Project Settings → API copie a URL e a **anon key** (nunca a service_role) para o `local.properties`:
    ```
    SUPABASE_URL=https://<ref>.supabase.co

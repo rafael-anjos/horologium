@@ -38,6 +38,7 @@ interface HorologiumDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(a: AbonoE)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(l: AvisoLidoE)
     @Query("DELETE FROM fila_sync WHERE id = :id") suspend fun removerDaFila(id: Long)
+    @Query("DELETE FROM fila_sync") suspend fun limparFila()
     @Query("SELECT COUNT(*) FROM fila_sync") fun tamanhoFila(): Flow<Int>
     @Query(
         "INSERT INTO fila_sync (tabela, chave, op) " +

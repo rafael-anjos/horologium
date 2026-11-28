@@ -8,6 +8,7 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
@@ -66,6 +67,9 @@ class Nuvem(url: String, anonKey: String, private val db: AppDatabase) : Remoto 
         runCatching { auth.signOut() }
         auth.clearSession()
     }
+
+    /** Play Store: apaga a conta e o backup (cascade no Postgres, migration 0002). */
+    suspend fun excluirConta() = apagarConta({ client.postgrest.rpc("excluir_conta") }, db.dao()::limparFila, ::sair)
 
     // O worker é disparado pela observação da fila no Application (restaurar sempre enfileira).
     private suspend fun aposLogin() = restaurarOuSair({ restaurar(db, this, requireNotNull(userId())) }, { sair() })

@@ -5,7 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.*
 import com.horologium.app.domain.*
 import com.horologium.app.domain.TipoBatida.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.After
@@ -193,5 +196,32 @@ class SyncTest {
         val d = repo.dados.first()
         assertTrue(d.batidas.isEmpty())
         assertTrue(d.abonos.isEmpty())
+    }
+
+    @Test fun excluirContaSoLimpaFilaEDeslogaSeORpcDerCerto() = runTest {
+        repo.abonar(dia, "local")
+        var saiu = false
+        val erro = runCatching { apagarConta({ error("rede") }, dao::limparFila) { saiu = true } }.exceptionOrNull()
+        assertEquals("rede", erro?.message)
+        assertFalse(saiu)
+        assertEquals(1, dao.fila().size)
+
+        apagarConta({}, dao::limparFila) { saiu = true }
+        assertTrue(saiu)
+        assertTrue(dao.fila().isEmpty())
+        assertEquals(listOf("local"), repo.dados.first().abonos.map { it.motivo }) // registros ficam no aparelho
+    }
+
+    @Test fun excluirContaTerminaMesmoSeQuemChamouForCancelado() = runTest {
+        repo.abonar(dia, "local")
+        val rpcNoServidor = CompletableDeferred<Unit>()
+        var saiu = false
+        val tela = launch { apagarConta({ rpcNoServidor.await() }, dao::limparFila) { saiu = true } }
+        runCurrent() // RPC em andamento
+        tela.cancel() // girou a tela / saiu do Perfil
+        rpcNoServidor.complete(Unit)
+        tela.join()
+        assertTrue(saiu)
+        assertTrue(dao.fila().isEmpty())
     }
 }

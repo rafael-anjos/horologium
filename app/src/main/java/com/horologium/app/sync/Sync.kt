@@ -101,6 +101,14 @@ private fun JsonObject.b(k: String) = getValue(k).jsonPrimitive.boolean
 
 class FalhaRestauracao(causa: Throwable) : Exception(causa)
 
+/** Exclusão de conta: se o RPC falha, propaga sem limpar nem deslogar (a conta continua viva). Registros locais ficam. */
+// NonCancellable: girar a tela no meio não pode deixar a conta apagada no servidor e o app ainda logado.
+suspend fun apagarConta(rpc: suspend () -> Unit, limparFila: suspend () -> Unit, sair: suspend () -> Unit) = withContext(NonCancellable) {
+    rpc()
+    limparFila() // pendências da conta apagada não podem subir para a próxima conta que entrar
+    sair()
+}
+
 /** Decisão (c): se a restauração falha após o login, desloga e propaga. O banco fica intacto porque restaurar baixa tudo antes de gravar. */
 suspend fun restaurarOuSair(restaurar: suspend () -> Unit, sair: suspend () -> Unit) {
     try {
