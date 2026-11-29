@@ -1,0 +1,149 @@
+// Porta 1:1 de app/src/main/java/com/horologium/app/domain/Calculo.kt. Datas são strings ISO locais (D21):
+// 'YYYY-MM-DD' e 'YYYY-MM-DDTHH:MM:SS', que ordenam como texto; a aritmética usa Date.UTC para não depender do fuso.
+
+const INICIO = 'INICIO', SAIDA_ALMOCO = 'SAIDA_ALMOCO', RETORNO = 'RETORNO', FIM = 'FIM'
+const ORDEM = [INICIO, SAIDA_ALMOCO, RETORNO, FIM]
+
+// Igual ao seed do AppDatabase (D17).
+export const PADROES = Object.freeze({
+  escala: [1, 2, 3, 4, 5, 6, 7].map(d => ({ diaSemana: d, minutosMin: d === 7 ? 0 : d === 6 ? 240 : 480, folga: d === 7 })),
+  violacoes: [
+    { tipo: 'ALMOCO_ACIMA', limiteMin: 120, ativa: true },
+    { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
+    { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
+  ],
+  config: { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA' },
+})
+
+const utc = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10),
+  +iso.slice(11, 13) || 0, +iso.slice(14, 16) || 0, +iso.slice(17, 19) || 0)
+const dataIso = ms => new Date(ms).toISOString().slice(0, 10) // ms já está no "fuso" UTC-local de utc(), então toISOString é seguro aqui
+const hora = (bs, t) => bs.find(b => b.tipo === t)?.horario
+const min = (a, b) => a != null && b != null ? Math.trunc((utc(b) - utc(a)) / 60000) : 0
+const porHorario = bs => [...bs].sort((a, b) => a.horario < b.horario ? -1 : a.horario > b.horario ? 1 : 0)
+const iguais = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
+
+export const somarDias = (iso, n) => dataIso(utc(iso) + n * 86400000)
+export const diaSemana = iso => new Date(utc(iso)).getUTCDay() || 7
+
+export function agoraLocal(date = new Date()) {
+  const p = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}`
+}
+
+export function montarDados(linhas) {
+  const escala = new Map(linhas.escala_dia.map(e => [e.dia_semana, { diaSemana: e.dia_semana, minutosMin: e.minutos_min, folga: e.folga }]))
+  const vios = new Map(linhas.config_violacao.map(v => [v.tipo, { tipo: v.tipo, limiteMin: v.limite_min, ativa: v.ativa }]))
+  const c = linhas.config_app[0]
+  return {
+    escala: PADROES.escala.map(e => escala.get(e.diaSemana) ?? { ...e }),
+    // 19 chars para a comparação de texto valer: 'T08:00' ganha segundos, fração de segundo cai
+    batidas: linhas.batida.map(b => ({ id: b.id, dataJornada: b.data_jornada, tipo: b.tipo, horario: b.horario.length === 16 ? b.horario + ':00' : b.horario.slice(0, 19), editada: b.editada })),
+    abonos: linhas.abono.map(a => ({ data: a.data, motivo: a.motivo })),
+    violacoes: PADROES.violacoes.map(v => vios.get(v.tipo) ?? { ...v }),
+    lidos: new Set(linhas.aviso_lido.map(l => `${l.tipo}|${l.data_jornada}`)),
+    config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema } : { ...PADROES.config },
+  }
+}
+
+export function trabalhadoMin(batidas) {
+  const [i, s, r, f] = ORDEM.map(t => hora(batidas, t))
+  return s == null ? min(i, f) : min(i, s) + min(r, f)
+}
+
+export function trabalhadoAoVivoMin(batidas, agora) {
+  const [i, s, r, f] = ORDEM.map(t => hora(batidas, t))
+  const aberto = f != null ? null : r != null ? r : s == null ? i : null
+  return trabalhadoMin(batidas) + Math.max(0, min(aberto, agora))
+}
+
+export function proximasBatidas(batidas) {
+  const tipos = porHorario(batidas).map(b => b.tipo)
+  if (tipos.length === 0) return [INICIO]
+  if (iguais(tipos, [INICIO])) return [SAIDA_ALMOCO, FIM]
+  if (iguais(tipos, [INICIO, SAIDA_ALMOCO])) return [RETORNO]
+  if (iguais(tipos, [INICIO, SAIDA_ALMOCO, RETORNO])) return [FIM]
+  return []
+}
+
+export function sequenciaValida(batidas) {
+  const ord = porHorario(batidas)
+  const tipos = ord.map(b => b.tipo)
+  const prefixo = iguais(ORDEM.slice(0, tipos.length), tipos) || iguais(tipos, [INICIO, FIM])
+  return prefixo && ord.every((b, i) => i === 0 || ord[i - 1].horario < b.horario)
+}
+
+export function resumos(periodo, hoje, d) {
+  const porDia = new Map()
+  for (const b of d.batidas) porDia.set(b.dataJornada, [...(porDia.get(b.dataJornada) ?? []), b])
+  const abonados = new Set(d.abonos.map(a => a.data))
+  const inicioUso = [...d.batidas.map(b => b.dataJornada), ...abonados].sort()[0] ?? hoje
+  const escala = new Map(d.escala.map(e => [e.diaSemana, e]))
+  const limites = new Map(d.violacoes.filter(v => v.ativa).map(v => [v.tipo, v.limiteMin]))
+
+  const out = []
+  for (let data = periodo.inicio; data <= periodo.fim; data = somarDias(data, 1)) {
+    const bs = porHorario(porDia.get(data) ?? [])
+    const esc = escala.get(diaSemana(data))
+    const folga = esc?.folga === true
+    const meta = esc == null || folga ? 0 : esc.minutosMin
+    const abono = abonados.has(data)
+    const temFim = bs.some(b => b.tipo === FIM)
+    const trab = trabalhadoMin(bs)
+    const saldo =
+      data > hoje || data < inicioUso ? 0
+        : data === hoje && !temFim ? 0 // D3
+          : abono ? Math.max(0, trab - meta) // D1
+            : trab - meta
+    const estado =
+      data > hoje ? 'FUTURO'
+        : data === hoje ? 'HOJE' // antes de ANTES_DO_USO: inicioUso pode ser futuro (abono lançado adiante)
+          : data < inicioUso ? 'ANTES_DO_USO'
+            : folga ? 'FOLGA'
+              : abono ? 'ABONO'
+                : bs.length === 0 && meta > 0 ? 'SEM_LANCAMENTO'
+                  : saldo > 0 ? 'POSITIVO'
+                    : saldo < 0 ? 'NEGATIVO'
+                      : 'ZERO'
+    const s = hora(bs, SAIDA_ALMOCO), r = hora(bs, RETORNO)
+    const almoco = s != null && r != null ? min(s, r) : null
+    const violacoes = []
+    if (limites.has('ALMOCO_ACIMA') && almoco != null && almoco > limites.get('ALMOCO_ACIMA')) violacoes.push('ALMOCO_ACIMA')
+    if (limites.has('ALMOCO_ABAIXO') && almoco != null && almoco < limites.get('ALMOCO_ABAIXO')) violacoes.push('ALMOCO_ABAIXO')
+    if (limites.has('EXTRA_ACIMA') && temFim && saldo > limites.get('EXTRA_ACIMA')) violacoes.push('EXTRA_ACIMA')
+    out.push({ data, estado, batidas: bs, trabalhadoMin: trab, metaMin: meta, saldoMin: saldo, violacoes, semFinalizar: data < hoje && bs.length > 0 && !temFim })
+  }
+  return out
+}
+
+export function periodo(config, hoje) {
+  if (config.periodoModo === 'ULTIMOS_30') return { inicio: somarDias(hoje, -29), fim: hoje }
+  // m pode sair de 0..11: Date.UTC rola para o ano vizinho, como YearMonth.minusMonths/plusMonths
+  const cl = (y, m, dia) => dataIso(Date.UTC(y, m, Math.min(Math.max(dia, 1), new Date(Date.UTC(y, m + 1, 0)).getUTCDate())))
+  const y = +hoje.slice(0, 4), m = +hoje.slice(5, 7) - 1
+  let a = cl(y, m, config.diaIni)
+  if (a > hoje) a = cl(y, m - 1, config.diaIni)
+  const ya = +a.slice(0, 4), ma = +a.slice(5, 7) - 1
+  const b = config.diaFim >= config.diaIni ? cl(ya, ma, config.diaFim) : cl(ya, ma + 1, config.diaFim)
+  return { inicio: a, fim: b }
+}
+
+export function resumoPeriodo(dias) {
+  return {
+    diasTrabalhados: dias.filter(r => r.batidas.length > 0).length,
+    saldoMin: dias.reduce((s, r) => s + r.saldoMin, 0),
+    violacoes: dias.reduce((s, r) => s + r.violacoes.length, 0),
+  }
+}
+
+export function avisos(hoje, d) {
+  const p = periodo(d.config, hoje)
+  const lista = resumos({ inicio: p.inicio, fim: p.fim < hoje ? p.fim : hoje }, hoje, d).flatMap(r => {
+    const itens = r.violacoes.map(v => [v, v === 'EXTRA_ACIMA' ? r.saldoMin : min(hora(r.batidas, SAIDA_ALMOCO), hora(r.batidas, RETORNO))])
+    if (r.saldoMin < 0 && !r.semFinalizar) itens.push(['HORA_FALTA', -r.saldoMin])
+    if (r.semFinalizar) itens.push(['SEM_FINALIZAR', 0])
+    return itens.map(([tipo, minutos]) => ({ tipo, dataJornada: r.data, minutos, lido: d.lidos.has(`${tipo}|${r.data}`) }))
+  })
+  // sort é estável, como o sortedWith do Kotlin: não lidos primeiro, depois data decrescente
+  return lista.sort((a, b) => (a.lido - b.lido) || (a.dataJornada < b.dataJornada ? 1 : a.dataJornada > b.dataJornada ? -1 : 0))
+}

@@ -1,10 +1,15 @@
 package com.horologium.app.sync
 
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.room.withTransaction
 import com.horologium.app.data.*
 import com.horologium.app.domain.*
+import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.time.LocalDate
@@ -26,6 +31,7 @@ private val ORDEM = mapOf(
     "config_violacao" to listOf("tipo"), "aviso_lido" to listOf("data_jornada", "tipo"), "config_app" to listOf("user_id"),
 )
 
+// shortcut: paginação por offset; uma deleção concorrente na web pode pular uma linha nesta leitura, e o próximo puxar corrige; usar keyset (ordem > última chave) se isso incomodar.
 private suspend fun baixar(remoto: Remoto, tabela: String, userId: String): List<JsonObject> {
     val linhas = mutableListOf<JsonObject>()
     do {
@@ -101,11 +107,11 @@ private fun JsonObject.b(k: String) = getValue(k).jsonPrimitive.boolean
 
 class FalhaRestauracao(causa: Throwable) : Exception(causa)
 
-/** Exclusão de conta: se o RPC falha, propaga sem limpar nem deslogar (a conta continua viva). Registros locais ficam. */
+/** Exclusão de conta: se o RPC falha, propaga sem limpar nem deslogar (a conta continua viva). */
 // NonCancellable: girar a tela no meio não pode deixar a conta apagada no servidor e o app ainda logado.
-suspend fun apagarConta(rpc: suspend () -> Unit, limparFila: suspend () -> Unit, sair: suspend () -> Unit) = withContext(NonCancellable) {
+suspend fun apagarConta(rpc: suspend () -> Unit, limpar: suspend () -> Unit, sair: suspend () -> Unit) = withContext(NonCancellable) {
     rpc()
-    limparFila() // pendências da conta apagada não podem subir para a próxima conta que entrar
+    limpar() // pendências e registros da conta apagada não podem ficar para a próxima conta que entrar
     sair()
 }
 
@@ -123,22 +129,40 @@ suspend fun restaurarOuSair(restaurar: suspend () -> Unit, sair: suspend () -> U
  * Login: batida/abono/aviso_lido por união; escala/violações/config vêm da nuvem; depois enfileira tudo que é local.
  * Baixa tudo antes de tocar no banco: falha de rede não deixa restauração pela metade.
  */
-suspend fun restaurar(db: AppDatabase, remoto: Remoto, userId: String) {
+suspend fun restaurar(db: AppDatabase, remoto: Remoto, userId: String) = mesclar(db, remoto, userId, puxando = false)
+
+/**
+ * D18: a nuvem substitui o local por chave (última escrita vence); batida/abono/aviso_lido só locais e sem pendência são apagados.
+ * shortcut: só puxa ao abrir o processo e depois de cada envio, sem realtime; usar Supabase Realtime ou pull-to-refresh se o uso em dois aparelhos ao mesmo tempo incomodar.
+ */
+suspend fun puxar(db: AppDatabase, remoto: Remoto, userId: String) = mesclar(db, remoto, userId, puxando = true)
+
+private suspend fun mesclar(db: AppDatabase, remoto: Remoto, userId: String, puxando: Boolean) {
     val nuvem = ORDEM.keys.associateWith { baixar(remoto, it, userId) }
     val dao = db.dao()
     db.withTransaction {
         // Chave com item pendente (UPSERT ou DELETE) vence a nuvem em todas as tabelas: nem edição offline some nem deleção volta.
         val pendentes = dao.fila().map { it.tabela to it.chave }.toSet()
         fun livre(tabela: String, chave: String) = (tabela to chave) !in pendentes
-        nuvem.getValue("batida").filter { livre("batida", it.s("id")) }.forEach {
-            dao.inserirSeNovo(BatidaE(it.s("id"), LocalDate.parse(it.s("data_jornada")),
-                TipoBatida.valueOf(it.s("tipo")), LocalDateTime.parse(it.s("horario")), it.b("editada")))
+        val batidas = nuvem.getValue("batida").map {
+            BatidaE(it.s("id"), LocalDate.parse(it.s("data_jornada")), TipoBatida.valueOf(it.s("tipo")), LocalDateTime.parse(it.s("horario")), it.b("editada"))
         }
-        nuvem.getValue("abono").filter { livre("abono", it.s("data")) }.forEach {
-            dao.inserirSeNovo(AbonoE(LocalDate.parse(it.s("data")), it.s("motivo")))
-        }
-        nuvem.getValue("aviso_lido").filter { livre("aviso_lido", "${it.s("tipo")}|${it.s("data_jornada")}") }.forEach {
-            dao.inserirSeNovo(AvisoLidoE(TipoAviso.valueOf(it.s("tipo")), LocalDate.parse(it.s("data_jornada"))))
+        val abonos = nuvem.getValue("abono").map { AbonoE(LocalDate.parse(it.s("data")), it.s("motivo")) }
+        val lidos = nuvem.getValue("aviso_lido").map { AvisoLidoE(TipoAviso.valueOf(it.s("tipo")), LocalDate.parse(it.s("data_jornada"))) }
+        fun AvisoLidoE.chave() = "${tipo.name}|$dataJornada"
+        if (puxando) {
+            val idsNuvem = batidas.map { it.id }.toSet()
+            dao.idsBatidas().filter { it !in idsNuvem && livre("batida", it) }.forEach { dao.excluirBatida(it) }
+            val datasNuvem = abonos.map { it.data }.toSet()
+            dao.datasAbonos().filter { it !in datasNuvem && livre("abono", it.toString()) }.forEach { dao.excluirAbono(it) }
+            dao.todosLidos().filter { it !in lidos && livre("aviso_lido", it.chave()) }.forEach { dao.excluir(it) }
+            batidas.filter { livre("batida", it.id) }.forEach { dao.upsert(it) }
+            abonos.filter { livre("abono", it.data.toString()) }.forEach { dao.upsert(it) }
+            lidos.filter { livre("aviso_lido", it.chave()) }.forEach { dao.upsert(it) }
+        } else {
+            batidas.filter { livre("batida", it.id) }.forEach { dao.inserirSeNovo(it) }
+            abonos.filter { livre("abono", it.data.toString()) }.forEach { dao.inserirSeNovo(it) }
+            lidos.filter { livre("aviso_lido", it.chave()) }.forEach { dao.inserirSeNovo(it) }
         }
         nuvem.getValue("escala_dia").filter { livre("escala_dia", it.s("dia_semana")) }.forEach {
             dao.upsert(EscalaDiaE(it.i("dia_semana"), it.i("minutos_min"), it.b("folga")))
@@ -149,6 +173,72 @@ suspend fun restaurar(db: AppDatabase, remoto: Remoto, userId: String) {
         nuvem.getValue("config_app").firstOrNull()?.takeIf { livre("config_app", "1") }?.let {
             dao.upsert(ConfigAppE(1, PeriodoModo.valueOf(it.s("periodo_modo")), it.i("dia_ini"), it.i("dia_fim"), Tema.valueOf(it.s("tema"))))
         }
-        dao.enfileirarTudo()
+        if (!puxando) dao.enfileirarTudo()
     }
 }
+
+// D18: só puxa depois que este aparelho restaurou esta conta; senão a deleção local apagaria dados nunca enviados.
+private const val RESTAURADO = "restaurado_uid"
+
+/** Serializa worker, login, Sair e Excluir: rede fora da transação não pode gravar dados de A depois da limpeza. */
+val travaSync = Mutex()
+
+suspend fun restaurarEMarcar(db: AppDatabase, remoto: Remoto, userId: String, prefs: SharedPreferences) {
+    // D18a: aparelho restaurado por outra conta (sessão de A perdida sem Sair): os dados de A não sobem para B.
+    if (prefs.getString(RESTAURADO, null).let { it != null && it != userId }) limparAparelho(db, prefs)
+    restaurar(db, remoto, userId)
+    prefs.edit { putString(RESTAURADO, userId) }
+}
+
+/** Corpo do SyncWorker. true = success; false = retry. Sem a flag deste uid roda a união (segura) em vez de puxar. */
+suspend fun sincronizar(db: AppDatabase, remoto: Remoto, userId: String, prefs: SharedPreferences): Boolean = try {
+    val restaurado = prefs.getString(RESTAURADO, null) == userId
+    if (!restaurado) restaurarEMarcar(db, remoto, userId, prefs)
+    processarFila(db.dao(), remoto, userId).also { if (it && restaurado) puxar(db, remoto, userId) }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
+}
+
+/** Limpa antes de deslogar: se a limpeza falha, o erro sobe e o usuário continua logado, nunca deslogado com dados da conta no aparelho. */
+// NonCancellable: cancelar entre os dois passos deixaria o aparelho limpo mas logado, ou o contrário.
+suspend fun limparESair(limpar: suspend () -> Unit, sair: suspend () -> Unit) = withContext(NonCancellable) {
+    limpar()
+    sair()
+}
+
+/** D15: apaga o Room inteiro (6 tabelas + fila), grava o seed de novo e zera a flag, numa transação só. */
+// soComFilaVazia: o Sair checa na mesma transação, para nenhuma alteração não enviada sumir entre a checagem e a limpeza.
+suspend fun limparAparelho(db: AppDatabase, prefs: SharedPreferences, soComFilaVazia: Boolean = false) {
+    db.withTransaction {
+        if (soComFilaVazia) check(db.dao().fila().isEmpty()) { "Há alterações não enviadas" }
+        val sql = db.openHelper.writableDatabase
+        listOf("escala_dia", "batida", "abono", "config_violacao", "aviso_lido", "config_app", "fila_sync").forEach { sql.execSQL("DELETE FROM $it") }
+        AppDatabase.semear(sql)
+    }
+    prefs.edit { remove(RESTAURADO) }
+}
+
+/** D14 offline-first: RefreshFailure (ex.: offline com token vencido) segue logado com a sessão salva; só NotAuthenticated vai ao login. */
+suspend fun emailDaSessao(status: SessionStatus, emailSalvo: suspend () -> String?): String? = when (status) {
+    is SessionStatus.Authenticated -> status.session.user?.email
+    is SessionStatus.RefreshFailure -> emailSalvo()
+    is SessionStatus.NotAuthenticated, is SessionStatus.Initializing -> null
+}
+
+// Composição usada pela Nuvem, aqui para os testes exercitarem a mesma trava e as mesmas opções da produção.
+
+/** Corpo do SyncWorker. uid lido dentro da trava: depois de um Sair que esperou a trava, já não há sessão. null = sem sessão. */
+suspend fun rodarSync(db: AppDatabase, remoto: Remoto, prefs: SharedPreferences, userId: suspend () -> String?): Boolean? =
+    travaSync.withLock { userId()?.let { sincronizar(db, remoto, it, prefs) } }
+
+/** Sair do ContaCard (D15): recusa com fila pendente; limpa Room + seed + flag, depois a sessão. */
+suspend fun sairELimparAparelho(db: AppDatabase, prefs: SharedPreferences, sair: suspend () -> Unit) =
+    travaSync.withLock { limparESair({ limparAparelho(db, prefs, soComFilaVazia = true) }, sair) }
+
+suspend fun excluirContaELimpar(rpc: suspend () -> Unit, db: AppDatabase, prefs: SharedPreferences, sair: suspend () -> Unit) =
+    travaSync.withLock { apagarConta(rpc, { limparAparelho(db, prefs) }, sair) }
+
+suspend fun restaurarAposLogin(db: AppDatabase, remoto: Remoto, prefs: SharedPreferences, userId: suspend () -> String?, sair: suspend () -> Unit) =
+    travaSync.withLock { restaurarOuSair({ restaurarEMarcar(db, remoto, requireNotNull(userId()), prefs) }, sair) }

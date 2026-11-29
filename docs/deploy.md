@@ -2,11 +2,18 @@
 
 Objetivo: publicar o app na Play Store com o backup no Supabase funcionando. As fases seguem a ordem em que precisam ser feitas. Um item marcado como **[bloqueia]** impede a publicação.
 
-Estado atual: o MVP está aprovado, com 107 testes Android e 30 de SQL, e gera o APK de debug. Ele ainda não rodou em aparelho nem foi ligado a um Supabase real.
+Estado atual: Android com login obrigatório e sincronização nos dois sentidos com a web; app web publicado. 126 testes Android, 30 de SQL e 57 de cálculo da web. Ainda não rodou em aparelho nem foi testado de ponta a ponta com o Supabase real (roteiro manual pendente).
 
-Código em https://github.com/rafael-anjos/horologium. O protótipo visual (`docs/prototype.html`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve o arquivo da `master` pelo raw do GitHub, então cada push o atualiza em até 5 min. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
+Código em https://github.com/rafael-anjos/horologium. O app web (`web/`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve `web/index.html`, `web/app.js` e `web/calculo.js` da `master` pelo raw do GitHub (qualquer outro caminho dá 404), então cada push o atualiza em até 5 min. O protótipo com dados fake (`docs/prototype.html`) fica só no repositório como referência. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
 
-Supabase: projeto `sigsijflnvynmpgbddhg`, região **us-west-2 (Oregon)**, com `0001` e `0002` aplicadas em 2026-11-28. Conferido: `has_table_privilege('postgres','auth.users','delete') = true`, RLS e a policy `dono` nas 6 tabelas, anon sem acesso (REST devolve 401) e sem EXECUTE em `excluir_conta`. O aviso do advisor sobre `rls_auto_enable` é do próprio Supabase (event trigger) e pode ser ignorado. Por estar fora do Brasil, a política de privacidade precisa citar a transferência internacional (art. 33 da LGPD). Faltam os itens 3 (Auth/SMTP) e 5 (teste com 2 contas) da Fase 1.
+Supabase: projeto `horologium-sp` (`nrtrqjkijdvcackeetto`), região **sa-east-1 (São Paulo)**, com `0001` e `0002` aplicadas em 2026-11-28. Conferido: `has_table_privilege('postgres','auth.users','delete') = true`, RLS e a policy `dono` nas 6 tabelas, anon sem acesso (REST devolve 401) e sem EXECUTE em `excluir_conta`. O aviso do advisor sobre `rls_auto_enable` é do próprio Supabase (event trigger) e pode ser ignorado. O projeto antigo `horologium` (`sigsijflnvynmpgbddhg`, Oregon) deve ser excluído no painel. Faltam os itens 3 (Auth/SMTP) e 5 (teste com 2 contas) da Fase 1.
+
+### Para fazer no painel do Supabase (`nrtrqjkijdvcackeetto`)
+1. Authentication → Providers → Email: habilitado, com "Confirm email" ligado.
+2. Authentication → URL Configuration: Site URL = `https://horologium-prototipo.pages.dev`; Redirect URLs = `https://horologium-prototipo.pages.dev/**`. Sem isso, os links de confirmação e de redefinição de senha (do Android e da web) não abrem o app web.
+3. Authentication → SMTP: SMTP próprio (Resend, SES…). O padrão do Supabase manda poucos e-mails por hora, e confirmação e redefinição de senha agora são obrigatórias para usar o app.
+4. (Opcional) Authentication → Email Templates em pt-BR, mantendo o `{{ .ConfirmationURL }}`.
+5. Apagar o projeto antigo `horologium` (`sigsijflnvynmpgbddhg`, Oregon).
 
 ## Fase 1: Supabase de produção
 1. **[bloqueia]** Criar o projeto de produção. Se quiser, crie também um de teste/staging.

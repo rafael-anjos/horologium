@@ -1,18 +1,29 @@
 package com.horologium.app.ui
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.domain.Tema
+import com.horologium.app.domain.TipoBatida
+import com.horologium.app.ui.theme.HorologiumTheme
+import com.horologium.app.ui.login.GateLogin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -42,5 +53,43 @@ class AppTest {
             rule.waitUntil(5_000) { rule.onAllNodes(tela).fetchSemanticsNodes().isNotEmpty() }
             rule.onNode(tela).assertIsDisplayed()
         }
+    }
+
+    private fun abrirComGate(email: Flow<String?>) {
+        val vm = HorologiumViewModel(HorologiumRepository(db))
+        rule.setContent { HorologiumTheme(Tema.CLARO) { GateLogin(email, { _, _ -> }, { _, _ -> true }, {}) { Telas(vm) } } }
+        rule.waitForIdle()
+    }
+
+    private fun semInicio() {
+        rule.onAllNodes(hasContentDescription("Início") or hasText("Início")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Iniciar expediente")).assertCountEquals(0)
+    }
+
+    /** D14: sem sessão, mesmo com batidas locais, só o login é composto; a aba Início nem entra na árvore. */
+    @Test
+    fun semSessaoComBatidasSoOLogin() {
+        runBlocking { HorologiumRepository(db).baterPonto(TipoBatida.INICIO) }
+        abrirComGate(MutableStateFlow(null))
+        rule.onNodeWithText("Entrar").assertExists()
+        rule.onNodeWithText("Continuar offline").assertDoesNotExist()
+        semInicio()
+    }
+
+    @Test
+    fun sessaoCarregandoNaoMostraNemHomeNemLogin() {
+        abrirComGate(MutableSharedFlow()) // nunca emite = sessão salva ainda carregando
+        semInicio()
+        rule.onNodeWithText("Entrar").assertDoesNotExist()
+    }
+
+    @Test
+    fun comSessaoMostraAsTelasESairVoltaAoLogin() {
+        val email = MutableStateFlow<String?>("a@b.com")
+        abrirComGate(email)
+        rule.onNodeWithContentDescription("Início").assertIsSelected()
+        email.value = null
+        rule.onNodeWithText("Entrar").assertExists()
+        semInicio()
     }
 }

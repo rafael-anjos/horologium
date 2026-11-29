@@ -1,15 +1,16 @@
 # Horologium
 
-App Android pessoal de controle de ponto. Você registra início, saída para almoço, retorno e fim, e o app calcula horas extras, faltas, saldo e violações (almoço longo/curto, extra acima do limite). Os dados ficam no aparelho e, se você entrar com uma conta, têm backup no Supabase para restaurar depois de reinstalar.
+App pessoal de controle de ponto, para Android e web. Você registra início, saída para almoço, retorno e fim, e o app calcula horas extras, faltas, saldo e violações (almoço longo/curto, extra acima do limite). É preciso entrar com uma conta. No Android os dados ficam no aparelho (funciona offline) e sincronizam com o Supabase; a versão web (https://horologium-prototipo.pages.dev) lê e grava direto no Supabase.
 
 Design: `docs/design.md` · Protótipo aprovado: `docs/prototype.html` · Backlog e decisões: `docs/backlog.md`
 
 ## Stack
-- Kotlin + Jetpack Compose (Material 3), minSdk 26, target/compileSdk 35
+- Kotlin + Jetpack Compose (Material 3), minSdk 26, target/compileSdk 36
+- Web: HTML + JS sem build (`web/`), supabase-js por CDN, publicada no Cloudflare Pages
 - Room (SQLite) como fonte de verdade; nada calculado é gravado
 - Supabase (Postgres + Auth + RLS) via supabase-kt; sem API própria
 - WorkManager para enviar a fila de alterações
-- Testes: JUnit + Robolectric (Android), node:test + PGlite (SQL, sem Docker)
+- Testes: JUnit + Robolectric (Android), node:test + PGlite (SQL, sem Docker), node:test (cálculo da web)
 
 ## Estrutura
 ```
@@ -21,11 +22,14 @@ app/src/main/java/com/horologium/app/
     theme/ home/ history/ profile/ sheets/ login/
 app/src/test/  testes unitários e de UI (Robolectric)
 supabase/migrations/0001_init.sql   tabelas, CHECKs, RLS
-supabase/tests/rls.test.mjs         isolamento entre usuários (PGlite)
+supabase/migrations/0002_excluir_conta.sql  RPC de exclusão de conta
+supabase/tests/                     RLS e exclusão (PGlite)
+web/index.html, app.js, calculo.js  app web (calculo.js = port de Calculo.kt)
+web/tests/                          testes do cálculo (node:test)
 ```
 
 ## Compilar e testar
-Requisitos: JDK 17+ (testado com 21), Android SDK com `platforms;android-35` e `build-tools;35.0.0`, Node 22.
+Requisitos: JDK 17+ (testado com 21), Android SDK com `platforms;android-36` e `build-tools;35.0.0`, Node 22.
 
 Crie `local.properties` na raiz (não vai para o git):
 ```
@@ -37,10 +41,11 @@ sdk.dir=C\:\\Users\\<você>\\AppData\\Local\\Android\\Sdk
 .\gradlew.bat lintDebug                         # opcional
 npm --prefix supabase ci
 npm --prefix supabase test                      # migration + RLS no PGlite
+npm --prefix web run test:tz                    # cálculo da web em UTC, São Paulo e Tóquio
 ```
 Instalar num aparelho: `adb install app\build\outputs\apk\debug\app-debug.apk`.
 
-Sem as chaves do Supabase o app funciona 100% offline.
+Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debug e testes. Um build de release sem chaves fecha ao abrir.
 
 ## Ligar a um projeto Supabase
 1. Crie um projeto em supabase.com.
@@ -54,13 +59,17 @@ Sem as chaves do Supabase o app funciona 100% offline.
 5. Em Authentication → Providers, deixe Email habilitado. Com "Confirm email" ligado, a conta criada só entra depois de confirmar o e-mail.
 6. **Teste manual de isolamento (obrigatório antes de usar de verdade):**
    - Entre com a conta A, registre batidas e espere sincronizar (confira as linhas no Table Editor).
-   - Entre com a conta B **em outro aparelho ou após reinstalar** e confirme que nada de A aparece.
+   - Saia (Perfil → Conta → Sair), entre com a conta B no mesmo aparelho e confirme que nada de A aparece.
    - No SQL Editor, confirme que todas as linhas de A têm `user_id` de A.
    - Reinstale o app, entre com A e confirme que os dados voltam.
 
 ## Limitações conhecidas
-- Um único aparelho por conta; sem resolução de conflitos.
-- Sair mantém os dados locais; se outra conta entrar no mesmo aparelho, esses dados sobem para ela.
+- O Android só puxa as mudanças feitas na web quando a sincronização roda (ao abrir o app e depois de cada alteração); não há tempo real. Em conflito, a alteração pendente do aparelho vence; fora isso, a nuvem vence.
+- Numa instalação antiga, de antes do login obrigatório, os registros locais sobem para a primeira conta que entrar.
+- Sair e Excluir conta apagam os dados do aparelho. Sair só é liberado depois que todas as alterações foram enviadas.
+- Se a sessão de uma conta cair sem Sair (por exemplo, conta excluída pela web) e outra conta entrar no mesmo aparelho, os dados da conta anterior são apagados, inclusive alterações que não chegaram a ser enviadas.
+- A versão web só funciona com internet: se uma gravação falhar, nada muda na tela e aparece um aviso. A sessão fica guardada no navegador (localStorage).
+- A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.
 - Girar a tela durante o login cancela e desloga (sem perda de dados); basta entrar de novo.
 - Jornada que cruza a meia-noite só pode ser registrada por lançamento retroativo.
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).
@@ -69,7 +78,7 @@ Sem as chaves do Supabase o app funciona 100% offline.
 - Sem migrações Room ainda (versão 1): qualquer mudança de schema precisa de `Migration`, nunca destrutiva.
 
 ## Pendências
-- Testar contra um Supabase real (os testes de RLS rodam num stub em PGlite).
+- Roteiro manual ponta a ponta com o Supabase real: criar conta, confirmar e-mail, redefinir senha, isolamento entre duas contas, Android e web na mesma conta.
 - Testar em aparelho/emulador (a UI foi verificada por Robolectric e leitura de código).
 - Confirmar a licença das fontes Cabinet Grotesk e Clash Display (Fontshare) para distribuição.
-- Publicação na Play Store: ícone do app, build release assinado + R8, data extraction rules, política de privacidade e exclusão de conta.
+- Publicação na Play Store: build release assinado + R8 (ver `docs/deploy.md`).

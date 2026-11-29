@@ -2,12 +2,12 @@
 
 _Rascunho da página pública que a Play Store exige. Publique numa URL e informe essa URL na Play Console._
 
-## Pelo app (mais rápido)
-1. Abra o Horologium e vá em **Perfil**.
+## Pelo app ou pela web (mais rápido)
+1. Abra o Horologium no Android ou em https://horologium-prototipo.pages.dev e vá em **Perfil**.
 2. No cartão **Conta**, toque em **Excluir conta**.
 3. Confirme.
 
-Na hora, isso apaga a conta e todo o backup na nuvem: batidas, abonos, escala, limites e configurações. Os registros que estão no seu aparelho continuam lá até você desinstalar o app ou apagar os dados dele.
+Na hora, isso apaga a conta e todos os registros na nuvem: batidas, abonos, escala, limites e configurações. Excluindo pelo app Android, os registros daquele aparelho também são apagados na hora. Excluindo pela web, um aparelho Android onde a conta estava aberta volta à tela de login, e os registros que ficaram nele são apagados quando outra conta entrar, ou quando você desinstalar o app ou apagar os dados dele.
 
 ## Sem o app
 Mande um e-mail para **[e-mail de contato]** a partir do endereço da conta, com o assunto "Excluir conta Horologium". Excluímos a conta e todos os dados associados em até [7] dias e confirmamos por e-mail.
@@ -16,7 +16,8 @@ Mande um e-mail para **[e-mail de contato]** a partir do endereço da conta, com
 | Dado | Depois da exclusão |
 |---|---|
 | E-mail e conta | apagados |
-| Backup na nuvem (registros e configurações) | apagado |
-| Registros no seu aparelho | ficam até você desinstalar o app |
+| Registros e configurações na nuvem | apagados |
+| Registros no aparelho Android | apagados (veja acima o caso da exclusão pela web) |
+| Sessão no navegador | encerrada |
 
 Depois da exclusão não usamos mais nenhum desses dados. As cópias de segurança e os registros técnicos do provedor da nuvem são eliminados automaticamente em até [N] dias.

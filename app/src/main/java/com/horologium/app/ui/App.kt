@@ -82,6 +82,14 @@ private enum class Aba(val rotulo: String, val icone: ImageVector) {
 
 @Composable
 fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA) = HorologiumTheme(tema) {
+    // Sem config (só debug e testes, D14) abre direto.
+    val nuvem = (LocalContext.current.applicationContext as? HorologiumApplication)?.nuvem
+    if (nuvem == null) Telas(vm)
+    else GateLogin(nuvem.email, nuvem::entrar, nuvem::criarConta, nuvem::redefinirSenha) { Telas(vm) }
+}
+
+@Composable
+internal fun Telas(vm: HorologiumViewModel) {
     var aba by rememberSaveable { mutableStateOf(Aba.INICIO) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     val abrir: (Sheet) -> Unit = { sheet = it }
@@ -108,8 +116,7 @@ fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA) = Horologi
             }
         }
     }
-    (LocalContext.current.applicationContext as? HorologiumApplication)?.nuvem?.let { GateLogin(it.email, dados, it::entrar, it::criarConta) }
-    val d = dados ?: return@HorologiumTheme
+    val d = dados ?: return
     val fechar = { sheet = null }
     when (val s = sheet) {
         is Sheet.Dia -> DiaSheet(s.data, d, hoje, vm::corrigirBatida, vm::lancarBatida, vm::abonar, vm::removerAbono, fechar)

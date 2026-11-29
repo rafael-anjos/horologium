@@ -6,11 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.horologium.app.domain.Tema
-import com.horologium.app.ui.login.PortaLogin
 import com.horologium.app.ui.theme.HorologiumTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,19 +20,12 @@ class ContaCardTest {
     private var tentativas = 0
     private var exclusoes = 0
     private var falharExclusao = false
+    private var falharSaida = false
 
-    @Before fun zera() { PortaLogin.pedido = false }
-
-    private fun abrir(email: String?, pendentes: Int) = rule.setContent {
+    private fun abrir(email: String, pendentes: Int?) = rule.setContent {
         HorologiumTheme(Tema.CLARO) {
-            ContaConteudo(email, pendentes, { saidas++ }, { tentativas++ }) { exclusoes++; if (falharExclusao) error("rede") }
+            ContaConteudo(email, pendentes, { saidas++; if (falharSaida) error("fila não vazia") }, { tentativas++ }) { exclusoes++; if (falharExclusao) error("rede") }
         }
-    }
-
-    @Test fun deslogadoAbreOLogin() {
-        abrir(null, 0)
-        rule.onNodeWithText("Entrar para fazer backup").performClick()
-        assertTrue(PortaLogin.pedido)
     }
 
     @Test fun comFilaPendenteSairAvisaENaoSai() {
@@ -51,6 +41,7 @@ class ContaCardTest {
         abrir("a@b.com", 0)
         rule.onNodeWithText("a@b.com").assertExists()
         rule.onNodeWithText("Sair").performClick()
+        rule.waitForIdle()
         assertEquals(1, saidas)
         rule.onNodeWithText("Aguarde o envio das alterações antes de sair").assertDoesNotExist()
     }
@@ -58,7 +49,7 @@ class ContaCardTest {
     @Test fun cancelarExclusaoNaoChamaNada() {
         abrir("a@b.com", 0)
         rule.onNodeWithText("Excluir conta").performClick()
-        rule.onNodeWithText("Não dá para desfazer", substring = true).assertExists()
+        rule.onNodeWithText("Isso apaga sua conta, o backup na nuvem e os registros deste aparelho. Não dá para desfazer.").assertExists()
         rule.onNodeWithText("Cancelar").performClick()
         rule.onNodeWithText("Não dá para desfazer", substring = true).assertDoesNotExist()
         assertEquals(0, exclusoes)
@@ -87,5 +78,20 @@ class ContaCardTest {
         rule.onNodeWithText("Excluir").performClick()
         rule.onNodeWithText("Excluindo conta…").assertIsNotEnabled()
         rule.onNodeWithText("Sair").assertIsNotEnabled()
+    }
+
+    @Test fun filaAindaCarregandoSairAvisaENaoSai() {
+        abrir("a@b.com", null)
+        rule.onNodeWithText("Sair").performClick()
+        rule.onNodeWithText("Aguarde o envio das alterações antes de sair").assertExists()
+        assertEquals(0, saidas)
+    }
+
+    @Test fun sairRecusadoPelaNuvemMostraAguardeSemCrash() {
+        falharSaida = true
+        abrir("a@b.com", 0)
+        rule.onNodeWithText("Sair").performClick()
+        rule.onNodeWithText("Aguarde o envio das alterações antes de sair").assertExists()
+        assertEquals(1, saidas)
     }
 }

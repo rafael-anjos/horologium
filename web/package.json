@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:tz": "node -e \"for (const TZ of ['UTC', 'America/Sao_Paulo', 'Asia/Tokyo']) { console.log('TZ=' + TZ); require('child_process').execFileSync(process.execPath, ['--test', 'tests/*.test.mjs'], { stdio: 'inherit', env: { ...process.env, TZ } }) }\""
+  }
+}

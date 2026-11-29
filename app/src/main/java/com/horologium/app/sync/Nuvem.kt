@@ -1,5 +1,6 @@
 package com.horologium.app.sync
 
+import android.content.SharedPreferences
 import com.horologium.app.data.AppDatabase
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -16,7 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonObject
 
 /** Supabase (só anon key; RLS isola por usuário). Sessão persistida pelo SessionManager padrão do auth-kt. */
-class Nuvem(url: String, anonKey: String, private val db: AppDatabase) : Remoto {
+class Nuvem(url: String, anonKey: String, private val db: AppDatabase, private val prefs: SharedPreferences) : Remoto {
     private val client = createSupabaseClient(url, anonKey) {
         install(Auth)
         install(Postgrest)
@@ -40,7 +41,10 @@ class Nuvem(url: String, anonKey: String, private val db: AppDatabase) : Remoto 
 
     /** E-mail da sessão atual; null = sem sessão. Não emite enquanto a sessão salva carrega (evita piscar o login). */
     val email: Flow<String?> = auth.sessionStatus.filter { it !is SessionStatus.Initializing }
-        .map { (it as? SessionStatus.Authenticated)?.session?.user?.email }
+        .map { emailDaSessao(it) { auth.sessionManager.loadSession()?.user?.email } }
+
+    /** Offline com token vencido: o worker tenta de novo em vez de dar a fila por encerrada. */
+    fun renovacaoFalhou() = auth.sessionStatus.value is SessionStatus.RefreshFailure
 
     suspend fun userId(): String? {
         auth.awaitInitialization() // sessão salva é carregada de forma assíncrona
@@ -62,15 +66,21 @@ class Nuvem(url: String, anonKey: String, private val db: AppDatabase) : Remoto 
         return true
     }
 
-    /** Dados locais ficam no aparelho. Sem rede o signOut falha; a sessão local é limpa mesmo assim. */
+    /** Só a sessão (falha do restaurar, D15): dados locais ficam. Sem rede o signOut falha; a sessão local é limpa mesmo assim. */
     suspend fun sair() {
         runCatching { auth.signOut() }
         auth.clearSession()
     }
 
+    /** Sair do ContaCard (D15): Room inteiro + seed e flag zerada, depois a sessão. */
+    suspend fun sairELimpar() = sairELimparAparelho(db, prefs, ::sair)
+
+    /** D24: o link abre no app web, que trata o PASSWORD_RECOVERY. */
+    suspend fun redefinirSenha(email: String) = auth.resetPasswordForEmail(email, redirectUrl = "https://horologium-prototipo.pages.dev")
+
     /** Play Store: apaga a conta e o backup (cascade no Postgres, migration 0002). */
-    suspend fun excluirConta() = apagarConta({ client.postgrest.rpc("excluir_conta") }, db.dao()::limparFila, ::sair)
+    suspend fun excluirConta() = excluirContaELimpar({ client.postgrest.rpc("excluir_conta") }, db, prefs, ::sair)
 
     // O worker é disparado pela observação da fila no Application (restaurar sempre enfileira).
-    private suspend fun aposLogin() = restaurarOuSair({ restaurar(db, this, requireNotNull(userId())) }, { sair() })
+    private suspend fun aposLogin() = restaurarAposLogin(db, this, prefs, ::userId, ::sair)
 }

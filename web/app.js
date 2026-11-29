@@ -1,0 +1,733 @@
+// Horologium web (TW2): UI, auth e dados. Visual de docs/prototype.html; regras de web/calculo.js; escritas como o HorologiumRepository.
+// D22: nada dinâmico entra por innerHTML. Tudo é montado por h()/textContent.
+import {
+  montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
+} from './calculo.js';
+
+// Públicas por definição (D22): URL do projeto e chave publishable (sb_publishable_), nunca a chave secreta.
+const SUPABASE_URL = 'https://nrtrqjkijdvcackeetto.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_sljPLNKQyNqRtrHYkZMJBw_krpuVVy9';
+
+// Links de confirmação/redefinição (implicit, D23) chegam com tokens ou erro no hash. Lê aqui e tira da URL antes de
+// qualquer coisa: com detectSessionInUrl o supabase-js limpa via location.hash='' e o token ficaria no Voltar.
+const retorno = new URLSearchParams(location.hash.slice(1));
+for (const [k, v] of new URLSearchParams(location.search)) if (k.startsWith('error')) retorno.set(k, v);
+if (location.hash || location.search) history.replaceState(null, '', location.pathname);
+let viaLink = !!(retorno.get('access_token') && retorno.get('refresh_token'));
+let recuperando = viaLink && retorno.get('type') === 'recovery';
+// shortcut: a sessão fica no localStorage (padrão do supabase-js), legível por um XSS; a CSP + textContent são a defesa; migrar para cookie httpOnly exigiria backend.
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: false, persistSession: true } });
+
+/* ---------- DOM ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const SVG = 'http://www.w3.org/2000/svg';
+/** h('button', {class:'btn', on:{click}, 'aria-label':'x'}, 'texto', outroNo). Strings viram nós de texto. */
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false));
+  return e;
+}
+function ic(nome, cls = '') {
+  const s = document.createElementNS(SVG, 'svg'), u = document.createElementNS(SVG, 'use');
+  s.setAttribute('class', 'i ' + cls); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#' + nome); s.append(u);
+  return s;
+}
+const icf = (n, c = '') => ic(n + '-f', 'f ' + c);
+
+/* ---------- formato ---------- */
+const MS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MF = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo']; // ISO 1..7
+const fm = m => (m < 0 ? '−' : '') + Math.floor(Math.abs(m) / 60) + 'h' + String(Math.abs(m) % 60).padStart(2, '0');
+const sg = m => (m > 0 ? '+' : '') + fm(m);
+const hhmm = t => t.slice(11, 16);
+const dia = iso => +iso.slice(8, 10), mesN = iso => +iso.slice(5, 7), anoN = iso => +iso.slice(0, 4);
+const mes = iso => MF[mesN(iso) - 1];
+const nomeDia = iso => DIAS[diaSemana(iso) - 1];
+const diaCurto = iso => nomeDia(iso).split('-')[0];
+const tres = iso => nomeDia(iso).slice(0, 3).toLowerCase();
+const curta = iso => dia(iso) + ' ' + MS[mesN(iso) - 1];
+const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const cor = m => m > 0 ? 'ok' : m < 0 ? 'bad' : '';
+const p2 = n => String(n).padStart(2, '0');
+const ultimoDia = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m 1..12
+
+const NOME_BATIDA = { INICIO: 'Início do expediente', SAIDA_ALMOCO: 'Saída para intervalo', RETORNO: 'Retorno do intervalo', FIM: 'Fim do expediente' };
+const ICONE_BATIDA = { INICIO: 'play', SAIDA_ALMOCO: 'food', RETORNO: 'ret', FIM: 'flag' };
+const NO_TL = { INICIO: 'Início', SAIDA_ALMOCO: 'Intervalo', RETORNO: 'Retorno', FIM: 'Fim' };
+const PILULA = { ZERO: 'trab', POSITIVO: 'extra', NEGATIVO: 'falta', SEM_LANCAMENTO: 'total', ABONO: 'abono', FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'futuro', ANTES_DO_USO: 'futuro' };
+const TEXTO_ESTADO = {
+  ZERO: 'dia trabalhado', POSITIVO: 'hora extra', NEGATIVO: 'hora falta', SEM_LANCAMENTO: 'sem lançamento', ABONO: 'abonado',
+  FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'ainda não aconteceu', ANTES_DO_USO: 'antes do início do uso',
+};
+const ROTULO_VIOLACAO = { ALMOCO_ACIMA: 'Almoço acima de', ALMOCO_ABAIXO: 'Almoço abaixo de', EXTRA_ACIMA: 'Extra por jornada acima de' };
+const textoViolacao = (t, lim) => ({ ALMOCO_ACIMA: 'almoço acima de ', ALMOCO_ABAIXO: 'almoço abaixo de ', EXTRA_ACIMA: 'extra acima de ' })[t] + fm(lim);
+const VIOLACOES = ['ALMOCO_ACIMA', 'ALMOCO_ABAIXO', 'EXTRA_ACIMA'];
+const ERRO_ORDEM = 'Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes.';
+const ERRO_FUTURO = 'Horário ainda não chegou.';
+const ERRO_REDE = 'Não foi possível salvar. Verifique a conexão.';
+
+/* ---------- estado ---------- */
+const TABELAS = ['escala_dia', 'batida', 'abono', 'config_violacao', 'aviso_lido', 'config_app'];
+const CHAVE = { batida: ['id'], abono: ['data'], escala_dia: ['dia_semana'], config_violacao: ['tipo'], aviso_lido: ['tipo', 'data_jornada'], config_app: [] };
+const CONFLITO = t => t === 'batida' ? 'id' : ['user_id', ...CHAVE[t]].join(','); // igual ao Sync.kt
+let uid = null, email = '', L = null, d = null, hoje = agoraLocal().slice(0, 10);
+const ui = { aba: 'home', sel: null, busca: 'Mês', flt: 'Todos', hd: null, hm: null, ha: null, hi: null, hf: null };
+
+/* ---------- toast ---------- */
+let toastT, undoFn = null;
+const toastEl = $('#toast');
+const esconderToast = () => { toastEl.classList.remove('on'); toastEl.querySelector('button')?.remove(); undoFn = null; };
+// WCAG 2.2.1: o toast com Desfazer não some enquanto estiver com o ponteiro em cima ou com foco.
+const preso = () => toastEl.matches(':hover') || toastEl.contains(document.activeElement);
+const agendar = ms => { clearTimeout(toastT); toastT = setTimeout(() => (undoFn && preso() ? null : esconderToast()), ms); };
+['mouseenter', 'focusin'].forEach(ev => toastEl.addEventListener(ev, () => undoFn && clearTimeout(toastT)));
+['mouseleave', 'focusout'].forEach(ev => toastEl.addEventListener(ev, () => undoFn && setTimeout(() => preso() || agendar(4500))));
+function toast(t, desfazer) {
+  undoFn = desfazer || null;
+  toastEl.textContent = t;
+  toastEl.classList.toggle('act', !!desfazer);
+  if (desfazer) toastEl.append(h('button', { on: { click: () => { const f = undoFn; esconderToast(); f && f(); } } }, 'Desfazer'));
+  toastEl.classList.add('on');
+  agendar(desfazer ? 4500 : 2600);
+}
+
+/* ---------- dados (D20: online-only) ---------- */
+class Regra extends Error {}
+const sessaoPerdida = (error, status) => status === 401 || error?.code === 'PGRST301' || error?.code === 'PGRST303' || /jwt/i.test(error?.message || '');
+async function falhou(error, status) {
+  if (sessaoPerdida(error, status)) { $('#l-info').textContent = 'Sua sessão expirou. Entre de novo.'; await sb.auth.signOut({ scope: 'local' }); throw new Regra('Sua sessão expirou. Entre de novo.'); }
+  throw new Error(ERRO_REDE);
+}
+// shortcut: carrega todas as linhas da conta (paginado de 1000 em 1000, até vir página vazia, igual ao Android); filtrar por período no select se passar de ~10 mil batidas.
+async function baixar(t) {
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    let q = sb.from(t).select('*');
+    for (const k of CHAVE[t].length ? CHAVE[t] : ['user_id']) q = q.order(k);
+    const { data, error, status } = await q.range(i, i + 999);
+    if (error) await falhou(error, status);
+    if (!data.length) return out;
+    out.push(...data);
+  }
+}
+async function carregar() {
+  const u = uid;
+  const r = await Promise.all(TABELAS.map(baixar));
+  if (u !== uid) return; // trocou de conta durante o download: descarta para não misturar dados
+  L = Object.fromEntries(TABELAS.map((t, i) => [t, r[i]]));
+  atualizar();
+}
+const mesmaChave = (t, a, b) => CHAVE[t].every(k => String(a[k]) === String(b[k]));
+async function gravar(t, linha) {
+  const { error, status } = await sb.from(t).upsert({ ...linha, user_id: uid }, { onConflict: CONFLITO(t) });
+  if (error) await falhou(error, status);
+  L[t] = L[t].filter(x => !mesmaChave(t, x, linha)).concat(linha);
+}
+async function apagar(t, chave) {
+  let q = sb.from(t).delete().eq('user_id', uid);
+  for (const [k, v] of Object.entries(chave)) q = q.eq(k, v);
+  const { error, status } = await q;
+  if (error) await falhou(error, status);
+  L[t] = L[t].filter(x => !mesmaChave(t, x, chave));
+}
+/** Roda uma ação; erro de regra vai para [erroEl] (ou toast), erro de rede sempre em toast (D20). Devolve true se deu certo. */
+// Uma escrita por vez: toque duplo com rede lenta não grava duas batidas.
+let gravando = false;
+async function rodar(fn, erroEl) {
+  if (gravando) return false;
+  gravando = true;
+  if (erroEl) erroEl.textContent = '';
+  try { await fn(); atualizar(); return true; }
+  catch (e) {
+    if (e instanceof Regra && erroEl) erroEl.textContent = e.message; else toast(e.message || ERRO_REDE);
+    return false;
+  } finally { gravando = false; }
+}
+const exigir = (ok, msg) => { if (!ok) throw new Regra(msg); };
+const doDia = data => d.batidas.filter(b => b.dataJornada === data);
+const linhaBatida = b => ({ id: b.id, data_jornada: b.dataJornada, tipo: b.tipo, horario: b.horario, editada: b.editada });
+
+// Ações: mesmas regras e mensagens do HorologiumRepository.
+async function gravarBatida(b) {
+  exigir(sequenciaValida(doDia(b.dataJornada).filter(x => x.id !== b.id).concat(b)), 'Ordem de batidas inválida para este dia');
+  await gravar('batida', linhaBatida(b));
+}
+async function baterPonto(tipo) {
+  const agora = agoraLocal(), data = agora.slice(0, 10); // D11 + D21: relógio local, segundos inteiros
+  exigir(proximasBatidas(doDia(data)).includes(tipo), 'Essa batida não é a próxima do dia');
+  const b = { id: crypto.randomUUID(), dataJornada: data, tipo, horario: agora, editada: false };
+  await gravarBatida(b);
+  return b;
+}
+const lancarBatida = (data, tipo, horario) => gravarBatida({ id: crypto.randomUUID(), dataJornada: data, tipo, horario, editada: true });
+function corrigirBatida(id, horario) {
+  const b = d.batidas.find(x => x.id === id);
+  exigir(b, 'Batida não encontrada');
+  return gravarBatida({ ...b, horario, editada: true });
+}
+async function excluirBatida(id) {
+  const b = d.batidas.find(x => x.id === id);
+  exigir(b, 'Batida não encontrada');
+  // Dia já inválido (união do Android) pode ser limpo mesmo que continue inválido.
+  if (sequenciaValida(doDia(b.dataJornada))) exigir(sequenciaValida(doDia(b.dataJornada).filter(x => x.id !== id)), 'Ordem de batidas inválida para este dia');
+  await apagar('batida', { id });
+}
+async function abonar(data, motivo) {
+  exigir(motivo.trim() !== '', 'Informe o motivo do abono');
+  await gravar('abono', { data, motivo: motivo.trim() });
+}
+const removerAbono = data => apagar('abono', { data });
+async function salvarEscala(e) {
+  exigir(Number.isInteger(e.minutosMin) && e.minutosMin >= 0 && e.minutosMin <= 1440, 'Minutos devem ficar entre 0 e 1440');
+  await gravar('escala_dia', { dia_semana: e.diaSemana, minutos_min: e.minutosMin, folga: e.folga });
+}
+async function salvarViolacao(v) {
+  exigir(Number.isInteger(v.limiteMin) && v.limiteMin >= 0 && v.limiteMin <= 1440, 'Limite deve ficar entre 0 e 1440 minutos');
+  await gravar('config_violacao', { tipo: v.tipo, limite_min: v.limiteMin, ativa: v.ativa });
+}
+async function salvarConfig(c) {
+  const ok = n => Number.isInteger(n) && n >= 1 && n <= 31;
+  exigir(ok(c.diaIni) && ok(c.diaFim), 'Dia do período deve ficar entre 1 e 31');
+  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema });
+}
+async function marcarLidos(lista) {
+  // shortcut: um upsert por aviso, como o Android enfileira; mandar em lote se "Marcar todos" ficar lento.
+  for (const a of lista) await gravar('aviso_lido', { tipo: a.tipo, data_jornada: a.dataJornada });
+}
+
+/* ---------- render ---------- */
+function atualizar() {
+  if (!L) return;
+  d = montarDados(L);
+  const t = d.config.tema;
+  if (t === 'SISTEMA') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t === 'ESCURO' ? 'dark' : 'light';
+  renderHome();
+  if (ui.aba === 'hist') renderHist();
+  if (ui.aba === 'perfil') renderPerfil();
+  if (folhaAtual) folhaAtual(true);
+}
+const card = (cls, ...kids) => h('div', { class: 'card ' + cls }, ...kids);
+const chip = (texto, cls = '', style) => h('span', { class: 'chip ' + cls, style }, texto);
+
+function renderHome() {
+  const bs = doDia(hoje).sort((a, b) => a.horario < b.horario ? -1 : 1);
+  const prox = proximasBatidas(bs), encerrada = prox.length === 0;
+  const r0 = resumos({ inicio: hoje, fim: hoje }, hoje, d)[0];
+  const vivo = trabalhadoAoVivoMin(bs, agoraLocal());
+  const s = r0.saldoMin;
+
+  const botao = (tipo) => {
+    const [txt, icone, suave] = { INICIO: ['Iniciar expediente', 'play'], SAIDA_ALMOCO: ['Intervalo', 'food', true], RETORNO: ['Retorno', 'ret'], FIM: ['Finalizar', 'flag'] }[tipo];
+    return h('button', { class: 'btn' + (suave ? ' soft' : ''), on: { click: () => bater(tipo) } }, ic(icone), txt);
+  };
+  const botoes = encerrada ? h('button', { class: 'btn soft', disabled: true }, 'Jornada encerrada') : h('div', { class: 'row', style: 'width:100%' }, prox.map(botao));
+
+  let tl = null, pg = null;
+  if (bs.length) {
+    const nos = bs.map((b, k) => h('span', { class: 'tn' + (pop && k === bs.length - 1 ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${hhmm(b.horario)}` }, h('i'), h('b', {}, hhmm(b.horario))));
+    if (!encerrada) nos.push(h('span', { class: 'tn p', role: 'img', 'aria-label': 'Próxima batida ainda não registrada' }, h('i'), h('b', {}, '--:--')));
+    tl = h('div', { class: 'tl', role: 'group', 'aria-label': 'Linha do tempo da jornada' }, nos.flatMap((n, k) => k ? [h('span', { class: 'ln' + (!encerrada && k === nos.length - 1 ? ' d' : '') }), n] : [n]));
+    pg = h('div', { class: 'col', style: 'gap:6px' },
+      h('div', { class: 'prog', id: 'pgb', role: 'progressbar', 'aria-label': 'Progresso da jornada', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, h('i')),
+      h('span', { class: 'cap', id: 'pgt' }));
+  }
+  const hojeCard = card('col', h('div', { class: 'row sb', style: 'align-items:flex-start' },
+    h('div', { class: 'col' }, h('span', { class: 'muted' }, nomeDia(hoje)), h('span', { class: 'time', id: 'now' }), h('span', { class: 'muted' }, `${dia(hoje)} de ${mes(hoje)} de ${anoN(hoje)}`)),
+    h('div', { class: 'col', style: 'align-items:flex-end;text-align:right;gap:2px' },
+      h('span', { id: 'wkt', style: 'font-family:var(--fd);font-size:20px' }, fm(vivo)), h('span', { class: 'cap' }, 'trabalhadas hoje'),
+      encerrada && chip(s > 0 ? 'Hora extra ' + sg(s) : s < 0 ? 'Hora falta ' + sg(s) : 'Jornada cumprida', cor(s), 'margin-top:4px'))),
+  tl, pg, botoes);
+  hojeCard.style.gap = '14px';
+  homeMeta = r0.metaMin;
+
+  const p = periodo(d.config, hoje), dias = resumos(p, hoje, d), rp = resumoPeriodo(dias);
+  const stat = (i, v, l) => card('stat', icf(i), h('b', {}, v), h('span', { class: 'lbl muted' }, l));
+  const titulo = d.config.periodoModo === 'ULTIMOS_30' ? 'Últimos 30 dias' : `${curta(p.inicio)} – ${curta(p.fim)}`;
+  const peek = h('p', { class: 'cap', id: 'peek', 'aria-live': 'polite' }, 'Toque num dia para ver os detalhes');
+  const pills = dias.map(r => {
+    const e = h('button', { class: `pill ${PILULA[r.estado]}${r.data === ui.sel ? ' sel' : ''}`, 'data-dia': r.data, 'aria-label': `Dia ${dia(r.data)} de ${mes(r.data)}: ${TEXTO_ESTADO[r.estado]}` }, h('i'));
+    const ver = () => {
+      ui.sel = r.data;
+      document.querySelectorAll('.pill.sel').forEach(x => x.classList.remove('sel')); e.classList.add('sel');
+      const saldo = ['POSITIVO', 'NEGATIVO', 'SEM_LANCAMENTO'].includes(r.estado) ? ' ' + sg(r.saldoMin) : '';
+      peek.textContent = `${tres(r.data)}, ${curta(r.data)} · ${TEXTO_ESTADO[r.estado]}${saldo}`;
+    };
+    e.addEventListener('pointerdown', ver); e.addEventListener('focus', ver);
+    e.addEventListener('click', () => r.estado === 'FUTURO' ? toast('Esse dia ainda não aconteceu') : abrirDia(r.data, e)); // D13
+    return e;
+  });
+  const offset = dias.length ? diaSemana(dias[0].data) % 7 : 0; // domingo = coluna 0
+  const lg = (c, t) => h('span', {}, h('b', { class: c }), t);
+  const periodoCard = card('col', h('div', { class: 'row sb lbl' }, h('span', {}, titulo), h('span', { class: 'muted' }, pl(rp.diasTrabalhados, 'dia trabalhado', 'dias trabalhados'))),
+    h('div', { class: 'wk', 'aria-hidden': 'true' }, [...'DSTQQSS'].map(l => h('span', {}, l))),
+    h('div', { class: 'pills' }, Array.from({ length: offset }, () => h('span')), pills),
+    h('div', { class: 'lg', 'aria-hidden': 'true' }, lg('', 'Trabalhado'), lg('e', 'Hora extra'), lg('f', 'Falta'), lg('o', 'Folga')), peek);
+  periodoCard.style.gap = '10px';
+
+  const nl = avisos(hoje, d).filter(a => !a.lido);
+  const viol = nl.filter(a => VIOLACOES.includes(a.tipo)).length, falta = nl.filter(a => a.tipo === 'HORA_FALTA').length, semFim = nl.filter(a => a.tipo === 'SEM_FINALIZAR').length;
+  const mini = (i, n) => h('span', { class: 'mini' }, icf(i), String(n));
+  const avisosCard = h('button', { class: 'card', 'aria-label': `Avisos: ${pl(nl.length, 'não lido', 'não lidos')}, ${pl(viol, 'violação', 'violações')}, ${pl(falta, 'hora falta', 'horas falta')}, ${semFim} sem finalizar`, on: { click: e => abrirAvisos(e.currentTarget) } },
+    h('span', { class: 'row lbl' }, icf('inbox', 'muted'), ' Avisos'),
+    h('span', { class: 'col' }, h('span', { class: 'cap' }, 'notificações'), h('span', { style: 'font-family:var(--fd);font-size:20px' }, String(nl.length))),
+    h('span', { class: 'row', style: 'gap:6px' }, mini('warn', viol), mini('minus', falta), mini('clock', semFim)),
+    h('span', { class: 'btn sm', style: 'margin-top:auto' }, 'Ver todos'));
+
+  const sem = semana(), horas = sem.reduce((a, r) => a + r.trabalhadoMin, 0), saldo = sem.reduce((a, r) => a + r.saldoMin, 0);
+  const semanaCard = h('button', { class: 'card', 'aria-label': `Esta semana: ${fm(horas)} trabalhadas, saldo ${sg(saldo)}`, on: { click: e => abrirSemana(e.currentTarget) } },
+    h('span', { class: 'row lbl' }, icf('cal', 'muted'), ' Esta semana'),
+    h('span', { class: 'col' }, h('span', { class: 'cap' }, 'horas trabalhadas'),
+      h('span', { class: 'row sb', style: 'align-items:baseline' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(horas)),
+        h('span', { class: 'cap', style: saldo ? `color:var(--${saldo < 0 ? 'badT' : 'okT'})` : null }, sg(saldo)))),
+    h('span', { class: 'bars' }, sem.map((r, i) => h('div', { class: r.data === hoje ? 'h' : '' },
+      r.trabalhadoMin > 0 && h('span', { class: 'b', style: `height:${Math.min(36, Math.max(4, 36 * r.trabalhadoMin / 600))}px` }), 'DSTQQSS'[i]))));
+
+  $('#s-home').replaceChildren(hojeCard,
+    h('div', { class: 'stats' }, stat('clock', sg(rp.saldoMin), 'saldo'), stat('cal', String(rp.diasTrabalhados), 'dias trabalhados'), stat('warn', String(rp.violacoes), 'violações')),
+    periodoCard, h('div', { class: 'two' }, avisosCard, semanaCard));
+  tick();
+}
+let pop = false, homeMeta = 0;
+const pgTxt = (m, g) => g ? (m >= g ? 'Meta de ' + fm(g) + ' cumprida' : 'Faltam ' + fm(g - m) + ' para a meta de ' + fm(g)) : 'Dia sem meta';
+function tick() {
+  if (!d) return;
+  const agora = agoraLocal();
+  if (agora.slice(0, 10) !== hoje) { hoje = agora.slice(0, 10); return atualizar(); } // virou o dia
+  const n = $('#now'); if (n) n.textContent = hhmm(agora);
+  const vivo = trabalhadoAoVivoMin(doDia(hoje), agora);
+  const w = $('#wkt'); if (w) w.textContent = fm(vivo);
+  const g = $('#pgb');
+  if (g) {
+    const pc = homeMeta ? Math.min(100, Math.round(vivo / homeMeta * 100)) : 0;
+    g.setAttribute('aria-valuenow', pc); g.firstElementChild.style.width = pc + '%'; $('#pgt').textContent = pgTxt(vivo, homeMeta);
+  }
+}
+setInterval(tick, 1000);
+
+async function bater(tipo) {
+  let b;
+  const ok = await rodar(async () => { b = await baterPonto(tipo); pop = true; });
+  pop = false;
+  if (!ok) return;
+  navigator.vibrate && navigator.vibrate(12);
+  toast('Batida registrada às ' + hhmm(b.horario), () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
+}
+function semana() {
+  const dom = somarDias(hoje, -(diaSemana(hoje) % 7));
+  return resumos({ inicio: dom, fim: somarDias(dom, 6) }, hoje, d);
+}
+
+/* ---------- folhas (sheets) ---------- */
+let opener = null, folhaAtual = null;
+const head = (t, s) => h('div', { class: 'row sb' },
+  h('div', { class: 'col' }, h('h2', { id: 'ovt', style: 'font-family:var(--fd);font-size:20px;font-weight:400' }, t), h('span', { class: 'cap' }, s)),
+  h('button', { class: 'ib', 'data-close': true, 'aria-label': 'Fechar', on: { click: fecharFolha } }, ic('x')));
+/** [montar] devolve os filhos; é chamado de novo (refaz=true) quando os dados mudam com a folha aberta. */
+function abrirFolha(montar, from) {
+  const sh = $('#sheet');
+  const pintar = (refaz) => {
+    const foco = refaz && document.activeElement && sh.contains(document.activeElement) ? document.activeElement.dataset.foco : null;
+    sh.replaceChildren(h('span', { class: 'grab' }), ...montar().flat(Infinity).filter(x => x != null && x !== false));
+    const alvo = (foco && sh.querySelector(`[data-foco="${CSS.escape(foco)}"]`)) || (!refaz && sh.querySelector('[data-close]'));
+    alvo && alvo.focus();
+  };
+  if (!folhaAtual) opener = from || document.activeElement;
+  folhaAtual = pintar;
+  sh.style.animation = sh.style.transform = sh.style.transition = '';
+  $('#app').inert = $('#nav').inert = true;
+  $('#ov').classList.add('on');
+  pintar(false);
+}
+function fecharFolha() {
+  if (!folhaAtual) return;
+  folhaAtual = null;
+  $('#app').inert = $('#nav').inert = false;
+  $('#ov').classList.remove('on');
+  // O redesenho troca os nós (e o rótulo da pílula muda): volta ao botão do mesmo dia, ou de mesmo aria-label.
+  const dd = opener?.dataset?.dia, lab = opener?.getAttribute?.('aria-label');
+  const alvo = opener?.isConnected ? opener : dd ? $(`.screen.on button[data-dia="${CSS.escape(dd)}"]`)
+    : lab && [...document.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label') === lab);
+  alvo && alvo.focus();
+}
+
+function abrirDia(data, from) {
+  const est = { edicao: null, abonando: false, motivo: '' };
+  const erro = h('p', { class: 'erro', 'aria-live': 'polite' });
+  abrirFolha(() => {
+    const r = resumos({ inicio: data, fim: data }, hoje, d)[0], bs = r.batidas, prox = proximasBatidas(bs);
+    const abono = d.abonos.find(a => a.data === data), folga = d.escala.find(e => e.diaSemana === diaSemana(data))?.folga === true;
+    const emAndamento = data === hoje && bs.length && !bs.some(b => b.tipo === 'FIM');
+    const lim = t => d.violacoes.find(v => v.tipo === t).limiteMin;
+    const chips = h('div', { class: 'row', style: 'flex-wrap:wrap' },
+      r.saldoMin > 0 && chip('Hora extra ' + sg(r.saldoMin), 'ok'), r.saldoMin < 0 && chip('Hora falta ' + sg(r.saldoMin), 'bad'),
+      r.violacoes.map(v => chip('Violação: ' + textoViolacao(v, lim(v)), 'warn')), abono ? chip('Abonado') : folga && chip('Folga'));
+    const linhas = bs.length ? bs.map((b, k) => h('div', { class: 'row', style: 'min-height:64px;gap:12px' },
+      h('span', { class: 'ic' }, ic(ICONE_BATIDA[b.tipo])),
+      h('span', { class: 'col', style: 'flex:1' }, h('span', {}, NOME_BATIDA[b.tipo]),
+        h('span', { class: 'row', style: 'gap:6px' }, h('span', { class: 'cap' }, `${k + 1}ª batida`), b.editada && chip('editada'))),
+      h('span', {}, hhmm(b.horario)),
+      h('button', { class: 'ib', style: 'background:none', 'aria-label': 'Corrigir batida', 'data-foco': 'pen' + b.id, on: { click: () => { erro.textContent = ''; est.edicao = { b }; folhaAtual(true); focarEdicao(); } } }, ic('pen', 'muted'))))
+      : [h('p', { class: 'muted', style: 'padding:12px 0' }, folga ? 'Dia de folga na escala.' : abono ? 'Dia abonado.' : 'Nenhuma batida neste dia.')];
+
+    let edicao = null;
+    if (est.edicao) {
+      const corr = est.edicao.b, tipos = corr ? [] : prox;
+      if (!corr && !tipos.includes(est.edicao.tipo)) est.edicao.tipo = tipos[0];
+      const ini = corr ? hhmm(corr.horario) : bs.length ? p2((+hhmm(bs[bs.length - 1].horario).slice(0, 2) + 1) % 24) + hhmm(bs[bs.length - 1].horario).slice(2) : '08:00';
+      const inp = h('input', { type: 'time', id: 'ed-hora', value: est.edicao.hora || ini, required: true, on: { input: e => { est.edicao.hora = e.target.value; } } });
+      const salvar = async () => {
+        const hora = inp.value;
+        if (!hora) { erro.textContent = 'Informe o horário.'; return; }
+        const novo = data + 'T' + hora + ':00', agora = agoraLocal();
+        if (novo > agora) { erro.textContent = ERRO_FUTURO; return; } // D3: horário futuro faria hoje entrar no saldo antes do FIM real
+        const tipo = corr ? corr.tipo : est.edicao.tipo;
+        const dia = corr ? bs.map(b => b.id === corr.id ? { ...b, horario: novo } : b) : bs.concat({ id: '', dataJornada: data, tipo, horario: novo });
+        if (!sequenciaValida(dia)) { erro.textContent = ERRO_ORDEM; return; }
+        if (await rodar(() => corr ? corrigirBatida(corr.id, novo) : lancarBatida(data, tipo, novo), erro)) { est.edicao = null; folhaAtual(true); }
+      };
+      edicao = h('div', { class: 'col', style: 'gap:10px' },
+        h('span', { class: 'lbl', id: 'ed-t' }, corr ? 'Corrigir batida' : 'Lançar batida'),
+        tipos.length > 0 && h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo da batida' }, tipos.map(t => h('button', {
+          class: 'fchip', 'aria-pressed': String(t === est.edicao.tipo), 'data-foco': 'tipo' + t, on: { click: () => { est.edicao.tipo = t; folhaAtual(true); } },
+        }, NOME_BATIDA[t]))),
+        h('label', { class: 'field' }, h('span', { class: 'cap' }, 'Horário'), inp),
+        h('div', { class: 'row' }, h('button', { class: 'btn', 'data-foco': 'lancar', on: { click: salvar } }, 'Salvar'),
+          h('button', { class: 'btn soft', 'data-foco': 'lancar', on: { click: () => { est.edicao = null; folhaAtual(true); } } }, 'Cancelar')));
+    }
+
+    let abonoForm = null;
+    if (est.abonando && !abono) {
+      const salvarAb = h('button', { class: 'btn', 'data-foco': 'abono', disabled: !est.motivo.trim() }, 'Salvar abono'); // após salvar, o foco vai para "Remover abono"
+      const inp = h('input', { type: 'text', id: 'ab-motivo', 'aria-describedby': 'ab-obr', on: { input: e => { est.motivo = e.target.value; salvarAb.disabled = !est.motivo.trim(); } } });
+      inp.value = est.motivo;
+      salvarAb.addEventListener('click', async () => { if (await rodar(() => abonar(data, est.motivo), erro)) { est.abonando = false; est.motivo = ''; } });
+      abonoForm = h('div', { class: 'col', style: 'gap:10px' },
+        h('label', { class: 'field' }, h('span', { class: 'cap' }, 'Motivo do abono'), inp, h('span', { class: 'cap', id: 'ab-obr' }, 'Obrigatório')), salvarAb);
+    }
+
+    return [
+      head(`${diaCurto(data)}, ${dia(data)} de ${mes(data)}`, emAndamento ? 'Jornada em andamento' : data === hoje ? 'Jornada de hoje' : 'Jornada encerrada'),
+      chips,
+      abono && h('p', { class: 'muted lbl' }, 'Motivo: ' + abono.motivo),
+      h('div', { class: 'row sb' },
+        h('div', { class: 'col' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(r.trabalhadoMin)), h('span', { class: 'cap' }, 'trabalhadas')),
+        h('div', { class: 'col', style: 'text-align:right' }, h('span', { style: `font-family:var(--fd);font-size:20px;color:var(--${r.saldoMin >= 0 ? 'okT' : 'badT'})` }, sg(r.saldoMin)), h('span', { class: 'cap' }, 'saldo'))),
+      h('div', { class: 'col' }, linhas),
+      erro,
+      edicao,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', disabled: !prox.length, 'data-foco': 'lancar', on: { click: () => { erro.textContent = ''; est.edicao = { tipo: prox[0] }; folhaAtual(true); focarEdicao(); } } }, ic('plus'), 'Lançar batida'),
+        abono ? h('button', { class: 'btn soft', 'data-foco': 'abono', on: { click: () => rodar(() => removerAbono(data), erro) } }, ic('cal'), 'Remover abono')
+          : h('button', { class: 'btn soft', 'data-foco': 'abono', 'aria-expanded': String(est.abonando), on: { click: () => { est.abonando = !est.abonando; folhaAtual(true); est.abonando && $('#ab-motivo').focus(); } } }, ic('cal'), 'Abono')),
+      abonoForm,
+    ];
+  }, from);
+}
+const focarEdicao = () => $('#ed-hora') && $('#ed-hora').focus();
+
+function textoAviso(a) {
+  const limite = d.violacoes.find(v => v.tipo === a.tipo)?.limiteMin ?? 0;
+  const jornada = `Jornada de ${p2(dia(a.dataJornada))}/${p2(mesN(a.dataJornada))} · `;
+  switch (a.tipo) {
+    case 'ALMOCO_ACIMA': return ['Almoço acima de ' + fm(limite), jornada + fm(a.minutos) + ' de almoço'];
+    case 'ALMOCO_ABAIXO': return ['Almoço abaixo de ' + fm(limite), jornada + fm(a.minutos) + ' de almoço'];
+    case 'EXTRA_ACIMA': return ['Hora extra acima de ' + fm(limite), jornada + sg(a.minutos)];
+    case 'HORA_FALTA': return ['Falta de ' + fm(a.minutos), jornada + (doDia(a.dataJornada).length ? 'saída antecipada' : 'sem registros')];
+    default: return ['Falta o registro de fim', jornada + 'toque para corrigir'];
+  }
+}
+function abrirAvisos(from) {
+  abrirFolha(() => {
+    const lista = avisos(hoje, d), nl = lista.filter(a => !a.lido);
+    const grupos = [['Violações', 'warn', '--warnT', VIOLACOES], ['Horas falta', 'minus', '--badT', ['HORA_FALTA']], ['Jornada sem finalizar', 'clock', '--info', ['SEM_FINALIZAR']]];
+    return [
+      head('Avisos', nl.length === 0 ? 'Tudo lido' : nl.length === 1 ? '1 não lido' : `${nl.length} não lidos`),
+      !lista.length && h('p', { class: 'muted', style: 'padding:12px 0' }, 'Nenhum aviso'),
+      grupos.flatMap(([titulo, icone, c, tipos]) => {
+        const itens = lista.filter(a => tipos.includes(a.tipo)); // mantém a ordem de avisos(): não lidos primeiro
+        if (!itens.length) return [];
+        return [h('h3', { class: 'lbl muted', style: 'font-weight:500' }, titulo), h('div', { class: 'list' }, itens.map(a => {
+          const [t, s] = textoAviso(a);
+          return h('button', {
+            on: { click: async () => { if (!a.lido && !(await rodar(() => marcarLidos([a])))) return; fecharFolha(); abrirDia(a.dataJornada, from); } },
+          }, h('span', { class: 'ic', style: `color:var(${c})` }, ic(icone)), h('span', { class: 'col', style: 'flex:1' }, h('span', {}, t), h('span', { class: 'cap' }, s)),
+          !a.lido && h('span', { style: 'width:10px;height:10px;border-radius:50%;background:var(--info);flex:none', role: 'img', 'aria-label': 'não lido' }), ic('chr', 'muted'));
+        }))];
+      }),
+      lista.length > 0 && h('button', { class: 'btn soft', disabled: !nl.length, 'data-foco': 'todos', on: { click: () => rodar(() => marcarLidos(nl)).then(ok => ok && toast('Avisos marcados como lidos')) } }, ic('ok'), 'Marcar todos como lidos'),
+    ];
+  }, from);
+}
+
+function abrirSemana(from) {
+  abrirFolha(() => {
+    const sem = semana(), horas = sem.reduce((a, r) => a + r.trabalhadoMin, 0), saldo = sem.reduce((a, r) => a + r.saldoMin, 0), agora = agoraLocal();
+    const a = sem[0].data, b = sem[6].data;
+    const intervalo = mesN(a) === mesN(b) ? `${dia(a)} a ${dia(b)} de ${mes(b)}` : `${dia(a)} de ${mes(a)} a ${dia(b)} de ${mes(b)}`;
+    return [
+      head('Esta semana', intervalo),
+      h('div', { class: 'row sb' },
+        h('div', { class: 'col' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(horas)), h('span', { class: 'cap' }, 'trabalhadas')),
+        h('div', { class: 'col', style: 'text-align:right' }, h('span', { style: `font-family:var(--fd);font-size:20px;color:var(--${saldo < 0 ? 'badT' : saldo > 0 ? 'okT' : 'ink'})` }, sg(saldo)), h('span', { class: 'cap' }, 'saldo até agora'))),
+      // A lista abaixo diz o mesmo em texto; as barras ficam fora da árvore de acessibilidade.
+      h('div', { class: 'bars', style: 'height:150px;padding-top:8px', 'aria-hidden': 'true' }, sem.map((r, i) => h('div', { class: r.data === hoje ? 'h' : '', style: 'width:44px' },
+        r.trabalhadoMin > 0 && [h('span', { class: 'cap' }, fm(r.trabalhadoMin)), h('span', { class: 'b', style: `width:26px;border-radius:7px;height:${Math.min(110, Math.max(4, 110 * r.trabalhadoMin / 600))}px` })],
+        h('span', { style: 'color:var(--ink)' }, 'DSTQQSS'[i])))),
+      h('div', { class: 'list' }, sem.filter(r => r.estado !== 'FUTURO').map(r => {
+        const andamento = r.data === hoje && !r.batidas.some(x => x.tipo === 'FIM');
+        const min = andamento ? trabalhadoAoVivoMin(r.batidas, agora) : r.trabalhadoMin;
+        const c = r.estado === 'FOLGA' && r.trabalhadoMin === 0 ? chip('Folga') : andamento ? chip('em andamento') : chip(sg(r.saldoMin), cor(r.saldoMin));
+        return h('div', { style: 'min-height:48px;justify-content:space-between' }, h('span', {}, diaCurto(r.data) + (r.data === hoje ? ' · hoje' : '')), h('span', { class: 'row' }, min > 0 ? fm(min) : '—', c));
+      })),
+    ];
+  }, from);
+}
+
+// Foco preso na folha, Esc fecha, arrastar a alça para baixo fecha (como no protótipo).
+document.addEventListener('keydown', e => {
+  if (!folhaAtual) return;
+  if (e.key === 'Escape') return fecharFolha();
+  if (e.key !== 'Tab') return;
+  const f = [...$('#sheet').querySelectorAll('button:not([disabled]),input,[tabindex]:not([tabindex="-1"])')];
+  if (!f.length) return;
+  const [a, z] = [f[0], f[f.length - 1]];
+  if (e.shiftKey && (document.activeElement === a || !$('#sheet').contains(document.activeElement))) { e.preventDefault(); z.focus(); }
+  else if (!e.shiftKey && (document.activeElement === z || !$('#sheet').contains(document.activeElement))) { e.preventDefault(); a.focus(); }
+});
+$('#ov').addEventListener('click', e => { if (e.target.id === 'ov') fecharFolha(); });
+(() => {
+  const sh = $('#sheet'); let y = null, dy = 0;
+  sh.addEventListener('pointerdown', e => { if (!e.target.closest('.grab')) return; y = e.clientY; dy = 0; sh.style.transition = 'none'; sh.style.animation = 'none'; sh.setPointerCapture(e.pointerId); });
+  sh.addEventListener('pointermove', e => { if (y === null) return; dy = Math.max(0, e.clientY - y); sh.style.transform = 'translateY(' + dy + 'px)'; });
+  const fim = () => { if (y === null) return; y = null; if (dy > 90) fecharFolha(); else { sh.style.transition = 'transform .18s ease-out'; sh.style.transform = ''; } };
+  sh.addEventListener('pointerup', fim); sh.addEventListener('pointercancel', fim);
+})();
+
+/* ---------- histórico ---------- */
+function renderHist() {
+  ui.hd ??= hoje; ui.hm ??= hoje.slice(0, 7); ui.ha ??= anoN(hoje); ui.hi ??= hoje.slice(0, 8) + '01'; ui.hf ??= hoje;
+  const [y, m] = ui.hm.split('-').map(Number);
+  const [a, b] = { Dia: [ui.hd, ui.hd], Mês: [ui.hm + '-01', `${ui.hm}-${p2(ultimoDia(y, m))}`], Ano: [ui.ha + '-01-01', ui.ha + '-12-31'], Período: [ui.hi, ui.hf] }[ui.busca];
+  // Futuro não entra; antes do primeiro lançamento não há o que mostrar.
+  const dias = resumos({ inicio: a, fim: b < hoje ? b : hoje }, hoje, d).filter(r => r.estado !== 'ANTES_DO_USO').reverse();
+  const rp = resumoPeriodo(dias);
+  const lista = ui.flt === 'Extras' ? dias.filter(r => r.saldoMin > 0) : ui.flt === 'Faltas' ? dias.filter(r => r.saldoMin < 0) : dias;
+  const campo = (rot, k, min) => h('label', { class: 'field' }, h('span', { class: 'cap' }, rot), h('input', {
+    type: 'date', value: ui[k], max: hoje, min, on: { change: e => { if (!e.target.value) return; ui[k] = e.target.value; if (k === 'hi' && ui.hf < ui.hi) ui.hf = ui.hi; renderHist(); $('#' + 'h-' + k)?.focus(); } }, id: 'h-' + k,
+  }));
+  const setas = (txt, ant, prox) => h('div', { class: 'row sb' }, h('button', { class: 'ib', 'aria-label': 'Anterior', id: 'h-ant', on: { click: () => { ant(); renderHist(); $('#h-ant').focus(); } } }, ic('chl')),
+    h('span', { 'aria-live': 'polite' }, txt), h('button', { class: 'ib', 'aria-label': 'Próximo', id: 'h-prox', on: { click: () => { prox(); renderHist(); $('#h-prox').focus(); } } }, ic('chr')));
+  const somaMes = n => { const t = y * 12 + (m - 1) + n; ui.hm = `${Math.floor(t / 12)}-${p2(t % 12 + 1)}`; };
+  const ctl = { Dia: () => campo('Data', 'hd'), Período: () => h('div', { class: 'row', style: 'align-items:flex-end' }, campo('Data inicial', 'hi'), campo('Data final', 'hf', ui.hi)),
+    Ano: () => setas(String(ui.ha), () => ui.ha--, () => ui.ha++), Mês: () => setas(`${MF[m - 1][0].toUpperCase() + MF[m - 1].slice(1)} de ${y}`, () => somaMes(-1), () => somaMes(1)) }[ui.busca]();
+  const seg = (rot, opcoes, atual, k, cls) => h('div', { class: cls === 'fchip' ? 'row' : 'seg', style: cls === 'fchip' ? 'gap:8px;padding-bottom:6px;flex-wrap:wrap' : null, role: 'group', 'aria-label': rot },
+    opcoes.map(t => h('button', { class: cls, 'aria-pressed': String(t === atual), id: `h-${k}-${t}`, on: { click: () => { ui[k] = t; renderHist(); $(`#h-${k}-${t}`).focus(); } } }, t)));
+
+  const linha = r => {
+    const bs = r.batidas, temFim = bs.some(x => x.tipo === 'FIM'), aberta = r.estado === 'HOJE' && bs.length && !temFim;
+    const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.estado === 'ABONO' ? 'Abonado' : r.estado === 'FOLGA' ? 'Folga' : 'Sem lançamento';
+    const det = !bs.length ? ({ FOLGA: 'sem escala', ABONO: 'dia abonado' }[r.estado] || 'nenhuma batida')
+      : temFim ? `${hhmm(bs[0].horario)} – ${hhmm(bs[bs.length - 1].horario)}`
+      : aberta ? `${hhmm(bs[0].horario)} – em andamento`
+      : hhmm(bs[0].horario) + (bs.length > 1 ? ` – ${hhmm(bs[bs.length - 1].horario)}` : '') + ' · falta o fim';
+    const c = r.estado === 'HOJE' && !temFim ? 'hoje' : r.saldoMin === 0 && r.estado === 'FOLGA' ? 'folga' : r.saldoMin === 0 && r.estado === 'ABONO' ? 'abono' : sg(r.saldoMin);
+    return h('button', { 'data-dia': r.data, on: { click: e => abrirDia(r.data, e.currentTarget) } },
+      h('span', { class: 'dt' }, String(dia(r.data)), h('small', {}, tres(r.data))),
+      h('span', { class: 'col', style: 'flex:1' }, h('span', {}, titulo), h('span', { class: 'cap' }, det)), chip(c, cor(r.saldoMin)), ic('chr', 'muted'));
+  };
+  $('#s-hist').replaceChildren(h('h1', {}, 'Histórico'),
+    h('div', { class: 'card col', style: 'gap:12px;padding:16px' }, h('span', { class: 'lbl muted' }, 'Consultar dias trabalhados'),
+      seg('Tipo de busca', ['Dia', 'Mês', 'Ano', 'Período'], ui.busca, 'busca', ''), ctl,
+      h('div', { class: 'row', style: 'flex-wrap:wrap' }, chip(rp.diasTrabalhados === 1 ? '1 dia trabalhado' : `${rp.diasTrabalhados} dias trabalhados`),
+        chip(`${sg(rp.saldoMin)} de saldo`, cor(rp.saldoMin)), chip(rp.violacoes === 1 ? '1 violação' : `${rp.violacoes} violações`, 'warn'))),
+    h('div', { class: 'card' }, h('div', { class: 'row sb', style: 'padding-bottom:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Resultados'), h('span', { class: 'cap' }, 'toque para abrir o dia')),
+      seg('Filtrar resultados', ['Todos', 'Extras', 'Faltas'], ui.flt, 'flt', 'fchip'),
+      lista.length ? h('div', { class: 'list' }, lista.map(linha)) : h('p', { class: 'cap' }, 'Nenhum dia neste filtro.')));
+}
+
+/* ---------- perfil ---------- */
+function renderPerfil() {
+  const cfg = d.config;
+  const passo = (id, texto, valor, min, max, delta, salvar) => h('span', { class: 'step' },
+    h('button', { class: 'ib', 'aria-label': 'Diminuir', id: id + '-', disabled: valor <= min, on: { click: () => mudar(id + '-', () => salvar(Math.max(min, valor - delta))) } }, ic('minus')),
+    h('b', { 'aria-live': 'polite' }, texto),
+    h('button', { class: 'ib', 'aria-label': 'Aumentar', id: id + '+', disabled: valor >= max, on: { click: () => mudar(id + '+', () => salvar(Math.min(max, valor + delta))) } }, ic('plus')));
+  const titulo = (t, s) => [h('h2', { class: 'lbl', style: 'font-weight:500' }, t), s && h('span', { class: 'cap', style: 'padding-bottom:8px' }, s)];
+
+  const escala = [...d.escala].sort((a, b) => a.diaSemana - b.diaSemana).map(e => {
+    const nome = DIAS[e.diaSemana - 1].split('-')[0], id = 'esc' + e.diaSemana;
+    return h('div', { class: 'set' }, h('span', { style: 'width:72px' }, nome),
+      // folga=true mantém minutosMin: desligar a folga devolve a meta anterior.
+      e.folga ? chip('Folga', '', 'margin-right:auto') : passo(id, fm(e.minutosMin), e.minutosMin, 0, 1440, 30, v => salvarEscala({ ...e, minutosMin: v })),
+      h('span', { class: 'cap' }, 'Folga'),
+      h('button', { class: 'sw', role: 'switch', 'aria-checked': String(e.folga), 'aria-label': `Folga na ${nome}`, id: id + 'sw', on: { click: () => mudar(id + 'sw', () => salvarEscala({ ...e, folga: !e.folga })) } }));
+  });
+  const viol = VIOLACOES.map(t => d.violacoes.find(v => v.tipo === t)).map(v =>
+    h('div', { class: 'set' }, h('span', {}, ROTULO_VIOLACAO[v.tipo]), passo('vio' + v.tipo, fm(v.limiteMin), v.limiteMin, 0, 1440, 15, x => salvarViolacao({ ...v, limiteMin: x })))); // ativa fica como está (D12)
+  const p = periodo(cfg, hoje), atual = `Período atual: ${curta(p.inicio)} – ${curta(p.fim)}`;
+  const segBtns = (rot, ops, atualV, onSel, pref) => h('div', { class: 'seg', role: 'group', 'aria-label': rot },
+    ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === atualV), id: pref + v, on: { click: () => v !== atualV && mudar(pref + v, () => onSel(v)) } }, t)));
+  const ciclo = cfg.periodoModo === 'CUSTOM' ? [
+    h('div', { class: 'set' }, h('span', {}, 'Começa no dia'), passo('dini', 'dia ' + cfg.diaIni, cfg.diaIni, 1, 31, 1, v => salvarConfig({ ...cfg, diaIni: v }))),
+    h('div', { class: 'set' }, h('span', {}, 'Termina no dia'), passo('dfim', 'dia ' + cfg.diaFim, cfg.diaFim, 1, 31, 1, v => salvarConfig({ ...cfg, diaFim: v }))),
+    h('span', { class: 'cap' }, `${atual}. Quando chegar o dia ${cfg.diaIni}, o app muda sozinho para o novo período.`)] : [h('span', { class: 'cap' }, atual)];
+  const escuro = cfg.tema === 'SISTEMA' ? matchMedia('(prefers-color-scheme: dark)').matches : cfg.tema === 'ESCURO';
+
+  const erroConta = h('p', { class: 'erro', 'aria-live': 'polite' });
+  const conta = h('div', { class: 'card col', style: 'gap:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Conta'), h('span', { class: 'cap' }, email),
+    h('button', { class: 'btn soft', on: { click: () => sb.auth.signOut({ scope: 'local' }) } }, 'Sair'),
+    h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
+
+  $('#s-perfil').replaceChildren(h('h1', {}, 'Perfil'),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Escala semanal', 'Horas mínimas por dia ou folga'), escala),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
+    h('div', { class: 'card col', style: 'gap:12px' }, h('span', { class: 'col' }, titulo('Período dos cards', 'Define os dados da tela inicial')),
+      segBtns('Período dos cards', [['ULTIMOS_30', 'Últimos 30 dias'], ['CUSTOM', 'Personalizado']], cfg.periodoModo, v => salvarConfig({ ...cfg, periodoModo: v }), 'per'), ciclo),
+    h('div', { class: 'card col', style: 'gap:12px' }, titulo('Tema'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema')),
+    conta);
+}
+/** Salva e devolve o foco ao mesmo controle depois do redesenho. */
+async function mudar(id, fn) { await rodar(fn); const e = document.getElementById(id); if (e && !e.disabled) e.focus(); }
+
+function confirmarExclusao(from, erroConta) {
+  abrirFolha(() => {
+    const erro = h('p', { class: 'erro', 'aria-live': 'polite' });
+    const btn = h('button', { class: 'btn perigo', style: 'background:var(--bad);color:var(--onpri)' }, 'Excluir');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.textContent = 'Excluindo conta…';
+      const { error } = await sb.rpc('excluir_conta');
+      if (error) { btn.disabled = false; btn.textContent = 'Excluir'; erro.textContent = 'Não foi possível excluir a conta. Verifique a conexão e tente de novo.'; erroConta.textContent = ''; return; }
+      fecharFolha();
+      await sb.auth.signOut({ scope: 'local' }); // o usuário já não existe no servidor
+      $('#l-info').textContent = 'Conta excluída.';
+    });
+    return [head('Excluir conta?', email), h('p', {}, 'Isso apaga sua conta e todos os seus registros na nuvem. Não dá para desfazer.'), erro,
+      h('div', { class: 'row' }, h('button', { class: 'btn soft', 'data-close': true, on: { click: fecharFolha } }, 'Cancelar'), btn)];
+  }, from);
+}
+
+/* ---------- abas ---------- */
+document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => {
+  ui.aba = b.dataset.tab;
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + ui.aba));
+  document.querySelectorAll('.nav button').forEach(x => x === b ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+  if (ui.aba === 'hist') renderHist();
+  if (ui.aba === 'perfil') renderPerfil();
+  window.scrollTo(0, 0);
+}));
+
+/* ---------- auth (D23) ---------- */
+const tela = (qual) => {
+  $('#entrada').hidden = qual === 'app';
+  $('#app').hidden = $('#nav').hidden = qual !== 'app';
+  $('#f-login').hidden = qual !== 'login';
+  $('#f-nova').hidden = qual !== 'nova';
+  $('#espera').hidden = qual !== 'espera';
+};
+const erroL = $('#l-erro'), infoL = $('#l-info');
+/** Mostra [msg] em #l-erro e marca [campos] com aria-invalid; sem msg, limpa tudo. */
+function erroLogin(msg, campos = ['#l-email', '#l-senha']) {
+  erroL.textContent = msg || '';
+  for (const c of ['#l-email', '#l-senha']) {
+    const on = !!msg && campos.includes(c);
+    for (const [k, v] of [['aria-invalid', 'true'], ['aria-describedby', 'l-erro']]) on ? $(c).setAttribute(k, v) : $(c).removeAttribute(k);
+  }
+}
+const credenciais = () => {
+  const e = $('#l-email').value.trim(), s = $('#l-senha').value;
+  if (!e.includes('@') || s.length < 6) { erroLogin('Informe o e-mail e uma senha com pelo menos 6 caracteres.', [!e.includes('@') && '#l-email', s.length < 6 && '#l-senha']); return null; }
+  return [e, s];
+};
+async function ocupado(fn) {
+  const bts = document.querySelectorAll('#f-login button');
+  bts.forEach(b => { b.disabled = true; });
+  erroLogin(''); infoL.textContent = '';
+  try { await fn(); } finally { bts.forEach(b => { b.disabled = false; }); }
+}
+$('#f-login').addEventListener('submit', e => {
+  e.preventDefault();
+  const c = credenciais(); if (!c) return;
+  ocupado(async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: c[0], password: c[1] });
+    if (!error) $('#l-senha').value = '';
+    if (error) erroLogin(/confirm/i.test(error.message) ? 'Confirme o e-mail pelo link que enviamos antes de entrar.' : 'Não foi possível entrar. Confira o e-mail, a senha e a conexão.');
+  });
+});
+$('#b-criar').addEventListener('click', () => {
+  const c = credenciais(); if (!c) return;
+  ocupado(async () => {
+    const { data, error } = await sb.auth.signUp({ email: c[0], password: c[1], options: { emailRedirectTo: location.origin } });
+    if (error) erroLogin('Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.', ['#l-email']);
+    else if (!data.session) infoL.textContent = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois toque em Entrar.';
+  });
+});
+$('#b-esqueci').addEventListener('click', () => {
+  const e = $('#l-email').value.trim();
+  if (!e.includes('@')) { erroLogin('Informe o e-mail para redefinir a senha.', ['#l-email']); infoL.textContent = ''; return; }
+  ocupado(async () => {
+    const { error } = await sb.auth.resetPasswordForEmail(e, { redirectTo: location.origin });
+    if (error) erroLogin('Não foi possível enviar o link. Verifique a conexão e tente de novo.', []);
+    else infoL.textContent = 'Enviamos um link para redefinir a senha.';
+  });
+});
+$('#f-nova').addEventListener('submit', async e => {
+  e.preventDefault();
+  const s = $('#n-senha').value, erro = $('#n-erro');
+  if (s.length < 6) { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
+  $('#b-nova').disabled = true; erro.textContent = '';
+  const { error } = await sb.auth.updateUser({ password: s });
+  $('#b-nova').disabled = false;
+  if (error) { erro.textContent = 'Não foi possível salvar a nova senha. Abra o link do e-mail de novo.'; return; }
+  recuperando = false; $('#n-senha').value = '';
+  const { data } = await sb.auth.getSession();
+  entrou(data.session);
+});
+async function entrou(s) {
+  const u = uid = s.user.id; email = s.user.email || '';
+  tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true;
+  try {
+    await carregar();
+    if (u === uid) tela('app'); // senão, outro entrou() já cuida da conta nova
+  } catch (e) {
+    if (u !== uid) return; // a sessão caiu durante o carregamento: o SIGNED_OUT já mostrou o login
+    $('#e-msg').textContent = 'Não foi possível baixar seus dados. Verifique a conexão e tente de novo.';
+    $('#e-acoes').hidden = false;
+  }
+}
+function saiu() {
+  fecharFolha();
+  uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
+  ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
+  delete document.documentElement.dataset.theme;
+  $('#l-senha').value = '';
+  tela('login');
+}
+$('#b-tentar').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); data.session ? entrou(data.session) : saiu(); });
+$('#b-sair-e').addEventListener('click', () => sb.auth.signOut({ scope: 'local' }));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && L) carregar().catch(e => toast(e instanceof Regra ? e.message : 'Não foi possível atualizar. Verifique a conexão.'));
+});
+// Não chamar o cliente dentro do callback (trava o lock do supabase-js): adia com setTimeout.
+sb.auth.onAuthStateChange((ev, s) => setTimeout(() => {
+  if (ev === 'INITIAL_SESSION' && viaLink) return; // o setSession do link abaixo decide, mesmo com outra conta já salva
+  if (ev === 'PASSWORD_RECOVERY' || (recuperando && s)) { recuperando = true; tela('nova'); return $('#n-senha').focus(); }
+  if (ev === 'SIGNED_OUT' || !s) return saiu();
+  if (ev === 'INITIAL_SESSION' || (ev === 'SIGNED_IN' && s.user.id !== uid)) entrou(s);
+}, 0));
+const LINK_INVALIDO = 'O link expirou ou é inválido. Peça outro.';
+if (retorno.get('error') || retorno.get('error_code')) infoL.textContent = LINK_INVALIDO;
+if (viaLink) {
+  sb.auth.setSession({ access_token: retorno.get('access_token'), refresh_token: retorno.get('refresh_token') }).then(({ error }) => {
+    viaLink = false;
+    if (error) { recuperando = false; infoL.textContent = LINK_INVALIDO; saiu(); }
+  });
+}

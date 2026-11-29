@@ -1,32 +1,22 @@
 package com.horologium.app.ui.login
 
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.activity.addCallback
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import com.horologium.app.domain.Batida
-import com.horologium.app.domain.ConfigApp
-import com.horologium.app.domain.Dados
 import com.horologium.app.domain.Tema
-import com.horologium.app.domain.TipoBatida
 import com.horologium.app.sync.FalhaRestauracao
 import com.horologium.app.ui.theme.HorologiumTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
-import java.time.LocalDate
-import java.time.LocalDateTime
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,10 +24,10 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LoginScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val redefinidos = mutableListOf<String>()
 
     private fun abrir(entrar: suspend (String, String) -> Unit = { _, _ -> }) = rule.setContent {
-        var aberto by remember { mutableStateOf(true) }
-        HorologiumTheme(Tema.CLARO) { if (aberto) LoginScreen(entrar, { _, _ -> true }) { aberto = false } }
+        HorologiumTheme(Tema.CLARO) { LoginScreen(entrar, { _, _ -> true }, { redefinidos += it }) {} }
     }
 
     private fun preencher() {
@@ -45,38 +35,30 @@ class LoginScreenTest {
         rule.onNodeWithText("Senha").performTextInput("123456")
     }
 
-    @Before fun zeraPorta() { PortaLogin.dispensado = false; PortaLogin.pedido = false }
-
-    @Test fun gateFicaAbertoAteOFecharMesmoComSessaoEBatidaNoMeioDoEntrar() {
+    @Test fun gateFicaAbertoAteOFecharMesmoComSessaoNoMeioDoEntrar() {
         val email = MutableStateFlow<String?>(null)
-        var dados by mutableStateOf<Dados?>(Dados(emptyList(), emptyList(), emptyList(), emptyList(), emptySet(), ConfigApp()))
         val liberar = CompletableDeferred<Unit>()
-        var concluiu = false
         rule.setContent {
             HorologiumTheme(Tema.CLARO) {
-                GateLogin(email, dados, { _, _ ->
+                GateLogin(email, { _, _ ->
                     email.value = "a@b.com" // signInWith autenticou
-                    dados = dados!!.copy(batidas = listOf(Batida("b1", LocalDate.of(2026, 11, 23), TipoBatida.INICIO, LocalDateTime.of(2026, 11, 23, 8, 0))))
                     liberar.await() // restaurar ainda rodando
-                    concluiu = true
-                }, { _, _ -> true })
+                }, { _, _ -> true }, {}) { Text("Telas do app") }
             }
         }
+        rule.onNodeWithText("Continuar offline").assertDoesNotExist()
         preencher()
         rule.onNodeWithText("Entrar").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Entrar").assertExists().assertIsNotEnabled()
+        rule.onNodeWithText("Telas do app").assertDoesNotExist()
         liberar.complete(Unit)
         rule.waitForIdle()
-        assertTrue(concluiu)
         rule.onNodeWithText("Entrar").assertDoesNotExist()
-        assertFalse(PortaLogin.pedido)
-    }
-
-    @Test fun continuarOfflineEscondeOLogin() {
-        abrir()
-        rule.onNodeWithText("Continuar offline").performScrollTo().performClick()
-        rule.onNodeWithText("Entrar").assertDoesNotExist()
+        rule.onNodeWithText("Telas do app").assertExists()
+        email.value = null // sairELimpar
+        rule.onNodeWithText("Entrar").assertExists()
+        rule.onNodeWithText("Telas do app").assertDoesNotExist()
     }
 
     @Test fun carregandoNaoDeixaClicarDuasVezes() {
@@ -88,21 +70,42 @@ class LoginScreenTest {
         rule.onNodeWithText("Entrar").performClick()
         rule.onNodeWithText("Entrar").assertIsNotEnabled()
         rule.onNodeWithText("Criar conta").assertIsNotEnabled()
+        rule.onNodeWithText("Esqueci a senha").assertIsNotEnabled()
         assertEquals(1, chamadas)
     }
 
-    @Test fun voltarNaoFechaEnquantoCarregaEFechaParado() {
+    /** D14: Voltar não fecha o login; parado vai para o sistema (fecha o app), carregando é engolido. */
+    @Test fun voltarNaoFechaOLogin() {
+        var paraOSistema = 0
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.addCallback { paraOSistema++ } }
         val trava = CompletableDeferred<Unit>()
         abrir { _, _ -> trava.await(); error("401") }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, paraOSistema)
+        rule.onNodeWithText("Entrar").assertExists()
         preencher()
         rule.onNodeWithText("Entrar").performClick()
         rule.onNodeWithText("Entrar").assertIsNotEnabled()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.onNodeWithText("Entrar").assertExists()
+        assertEquals(1, paraOSistema)
         trava.complete(Unit)
         rule.onNodeWithText("Não foi possível entrar", substring = true).assertExists()
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.onNodeWithText("Entrar").assertDoesNotExist()
+        rule.onNodeWithText("Entrar").assertExists()
+    }
+
+    @Test fun esqueciASenhaSemEmailMostraErroENaoChama() {
+        abrir()
+        rule.onNodeWithText("Esqueci a senha").performScrollTo().performClick()
+        rule.onNodeWithText("Informe o e-mail para redefinir a senha.").assertExists()
+        assertTrue(redefinidos.isEmpty())
+    }
+
+    @Test fun esqueciASenhaComEmailChamaEAvisa() {
+        abrir()
+        rule.onNodeWithText("E-mail").performTextInput("a@b.com") // senha não é exigida
+        rule.onNodeWithText("Esqueci a senha").performScrollTo().performClick()
+        rule.onNodeWithText("Enviamos um link para redefinir a senha.").assertExists()
+        assertEquals(listOf("a@b.com"), redefinidos)
     }
 
     @Test fun falhaNaRestauracaoMostraErroETentarDeNovo() {

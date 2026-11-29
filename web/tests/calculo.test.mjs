@@ -1,0 +1,439 @@
+// Porta 1:1 do app/src/test/.../domain/CalculoTest.kt (mesmos nomes e dados), mais montarDados e agoraLocal.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
+import {
+  PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
+  resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
+} from '../calculo.js'
+
+// 2026-11-22 domingo, 23 segunda ... 28 sábado
+const dom = '2026-11-22', seg = '2026-11-23', ter = '2026-11-24', qua = '2026-11-25', sab = '2026-11-21'
+
+const escala = [1, 2, 3, 4, 5, 6, 7].map(d =>
+  d === 6 ? { diaSemana: d, minutosMin: 240, folga: false }
+    : d === 7 ? { diaSemana: d, minutosMin: 0, folga: true }
+      : { diaSemana: d, minutosMin: 480, folga: false })
+const violacoes = [
+  { tipo: 'ALMOCO_ACIMA', limiteMin: 120, ativa: true },
+  { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
+  { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
+]
+const configApp = { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA' }
+
+let seq = 0
+const b = (dia, tipo, hhmm) => ({ id: `b${seq++}`, dataJornada: dia, tipo, horario: `${dia}T${hhmm}:00`, editada: false })
+const TIPOS = ['INICIO', 'SAIDA_ALMOCO', 'RETORNO', 'FIM']
+const jornada = (dia, ...h) => h.map((x, i) => b(dia, TIPOS[i], x))
+const inicioFim = (dia, i, f) => [b(dia, 'INICIO', i), b(dia, 'FIM', f)]
+const dados = (batidas = [], { abonos = [], lidos = new Set(), esc = escala, vio = violacoes, config = configApp } = {}) =>
+  ({ escala: esc, batidas, abonos, violacoes: vio, lidos, config })
+const dia = (data, hoje, d) => {
+  const rs = resumos({ inicio: data, fim: data }, hoje, d)
+  assert.equal(rs.length, 1)
+  return rs[0]
+}
+const aviso = (tipo, dataJornada, minutos, lido) => ({ tipo, dataJornada, minutos, lido })
+const contem = (lista, x) => lista.some(y => isDeepStrictEqual(y, x))
+
+// trabalhado / saldo
+
+test('quatroBatidas_08a12_13a17_trabalha480_saldoZero', () => {
+  const bs = jornada(seg, '08:00', '12:00', '13:00', '17:00')
+  assert.equal(trabalhadoMin(bs), 480)
+  const r = dia(seg, qua, dados(bs))
+  assert.equal(r.trabalhadoMin, 480)
+  assert.equal(r.metaMin, 480)
+  assert.equal(r.saldoMin, 0)
+  assert.equal(r.estado, 'ZERO')
+  assert.equal(r.semFinalizar, false)
+})
+
+test('sabado_duasBatidas_meta240', () => {
+  const bs = [b(sab, 'INICIO', '08:00'), b(sab, 'FIM', '12:00')]
+  const r = dia(sab, qua, dados(bs))
+  assert.equal(r.trabalhadoMin, 240)
+  assert.equal(r.metaMin, 240)
+  assert.equal(r.saldoMin, 0)
+})
+
+test('jornadaAberta_ISR_contaSoIS_eSemFinalizarNoDiaSeguinte', () => {
+  const bs = jornada(seg, '08:00', '12:00', '13:00')
+  assert.equal(trabalhadoMin(bs), 240)
+  const noDia = dia(seg, seg, dados(bs))
+  assert.equal(noDia.estado, 'HOJE')
+  assert.equal(noDia.semFinalizar, false)
+  const depois = dia(seg, ter, dados(bs))
+  assert.equal(depois.semFinalizar, true)
+  assert.equal(depois.trabalhadoMin, 240)
+  assert.equal(depois.saldoMin, -240)
+  assert.equal(depois.estado, 'NEGATIVO')
+})
+
+test('diaPassadoSemBatidaSemAbono_faltaAutomatica', () => {
+  const d = dados(jornada(seg, '08:00', '12:00', '13:00', '17:00'))
+  const r = dia(ter, qua, d)
+  assert.equal(r.estado, 'SEM_LANCAMENTO')
+  assert.equal(r.saldoMin, -480)
+})
+
+test('abono_semBatida_saldoZero', () => {
+  const d = dados(jornada(seg, '08:00', '17:00'), { abonos: [{ data: ter, motivo: 'médico' }] })
+  const r = dia(ter, qua, d)
+  assert.equal(r.estado, 'ABONO')
+  assert.equal(r.saldoMin, 0)
+})
+
+test('abono_trabalhouMenosQueMeta_saldoZero', () => {
+  const d = dados(jornada(ter, '08:00', '10:00'), { abonos: [{ data: ter, motivo: 'médico' }] })
+  assert.equal(dia(ter, qua, d).saldoMin, 0)
+})
+
+test('abono_trabalhouMaisQueMeta_saldoExtra', () => {
+  const d = dados(inicioFim(ter, '08:00', '17:00'), { abonos: [{ data: ter, motivo: 'médico' }] })
+  const r = dia(ter, qua, d)
+  assert.equal(r.estado, 'ABONO')
+  assert.equal(r.saldoMin, 60)
+})
+
+test('folgaTrabalhada_viraExtra', () => {
+  const r = dia(dom, qua, dados([b(dom, 'INICIO', '08:00'), b(dom, 'FIM', '10:00')]))
+  assert.equal(r.estado, 'FOLGA')
+  assert.equal(r.metaMin, 0)
+  assert.equal(r.saldoMin, 120)
+})
+
+test('folgaSemBatida_naoGeraFalta', () => {
+  const r = dia(dom, qua, dados(jornada(sab, '08:00', '12:00')))
+  assert.equal(r.estado, 'FOLGA')
+  assert.equal(r.saldoMin, 0)
+})
+
+test('semEscalaParaODia_meta0SemExcecao', () => {
+  const d = dados(jornada(ter, '08:00', '09:00'), { esc: [] })
+  const r = dia(ter, qua, d)
+  assert.equal(r.metaMin, 0)
+  assert.equal(r.saldoMin, 60)
+})
+
+// D3 e prioridade de estados
+
+test('hojeSemFim_saldoZero', () => {
+  const r = dia(qua, qua, dados([b(qua, 'INICIO', '08:00')]))
+  assert.equal(r.estado, 'HOJE')
+  assert.equal(r.saldoMin, 0)
+})
+
+test('hojeComFim_entraNoSaldo', () => {
+  const r = dia(qua, qua, dados(inicioFim(qua, '08:00', '18:00')))
+  assert.equal(r.estado, 'HOJE')
+  assert.equal(r.saldoMin, 120)
+})
+
+test('hojeSemBatida_naoEFalta', () => {
+  const r = dia(qua, qua, dados(jornada(seg, '08:00', '17:00')))
+  assert.equal(r.estado, 'HOJE')
+  assert.equal(r.saldoMin, 0)
+})
+
+test('hojeTemPrioridadeSobreFolga', () => {
+  assert.equal(dia(dom, dom, dados(jornada(sab, '08:00', '12:00'))).estado, 'HOJE')
+})
+
+test('hojeTemPrioridadeSobreAntesDoUso', () => {
+  // único dado é um abono futuro: inicioUso > hoje
+  const d = dados([], { abonos: [{ data: '2026-11-28', motivo: 'férias' }] })
+  assert.equal(dia(qua, qua, d).estado, 'HOJE')
+})
+
+test('futuro_eAntesDoUso', () => {
+  const d = dados(jornada(ter, '08:00', '17:00'))
+  const antes = dia(seg, qua, d)
+  assert.equal(antes.estado, 'ANTES_DO_USO')
+  assert.equal(antes.saldoMin, 0)
+  assert.equal(dia(dom, qua, d).estado, 'ANTES_DO_USO') // folga antes do uso
+  const fut = dia('2026-11-26', qua, d)
+  assert.equal(fut.estado, 'FUTURO')
+  assert.equal(fut.saldoMin, 0)
+})
+
+test('inicioUsoSemDados_eHoje', () => {
+  assert.equal(dia(ter, qua, dados()).estado, 'ANTES_DO_USO')
+})
+
+test('inicioUso_consideraAbono', () => {
+  const d = dados([], { abonos: [{ data: seg, motivo: 'x' }] })
+  assert.equal(dia(ter, qua, d).estado, 'SEM_LANCAMENTO')
+  assert.equal(dia(sab, qua, d).estado, 'ANTES_DO_USO')
+})
+
+test('folgaTemPrioridadeSobreAbono', () => {
+  const d = dados(jornada(sab, '08:00', '12:00'), { abonos: [{ data: dom, motivo: 'x' }] })
+  assert.equal(dia(dom, qua, d).estado, 'FOLGA')
+})
+
+test('positivoENegativo', () => {
+  const d = dados([...inicioFim(seg, '08:00', '17:30'), ...inicioFim(ter, '08:00', '15:00')])
+  assert.equal(dia(seg, qua, d).estado, 'POSITIVO')
+  assert.equal(dia(ter, qua, d).estado, 'NEGATIVO')
+})
+
+test('resumos_umPorDiaCrescente', () => {
+  const rs = resumos({ inicio: dom, fim: qua }, qua, dados())
+  assert.deepEqual(rs.map(r => r.data), [dom, seg, ter, qua])
+})
+
+// violações
+
+const vios = (...h) => dia(seg, qua, dados(jornada(seg, ...h))).violacoes
+
+test('almocoAcima_limiteExato', () => {
+  assert.deepEqual(vios('08:00', '12:00', '14:00', '18:00'), [])
+  assert.deepEqual(vios('08:00', '12:00', '14:01', '18:01'), ['ALMOCO_ACIMA'])
+})
+
+test('almocoAbaixo_limiteExato', () => {
+  assert.deepEqual(vios('08:00', '12:00', '13:00', '17:00'), [])
+  assert.deepEqual(vios('08:00', '12:00', '12:59', '16:59'), ['ALMOCO_ABAIXO'])
+})
+
+test('extraAcima_limiteExato', () => {
+  assert.deepEqual(vios('08:00', '12:00', '13:00', '19:00'), [])
+  assert.deepEqual(vios('08:00', '12:00', '13:00', '19:01'), ['EXTRA_ACIMA'])
+})
+
+test('extraSemFim_naoViola', () => {
+  assert.deepEqual(vios('06:00', '12:00', '13:00'), [])
+  // saldo +180 > limite 120, mas sem FIM não há EXTRA_ACIMA
+  const r = dia(seg, qua, dados(jornada(seg, '06:00', '17:00')))
+  assert.equal(r.saldoMin, 180)
+  assert.deepEqual(r.violacoes, [])
+})
+
+test('almocoSemRetorno_naoViola', () => {
+  assert.deepEqual(vios('08:00', '08:10'), [])
+  assert.deepEqual(dia(seg, ter, dados(jornada(seg, '08:00', '08:10'))).violacoes, [])
+})
+
+test('violacaoInativa_ignorada', () => {
+  const d = dados(jornada(seg, '08:00', '12:00', '12:30', '16:30'),
+    { vio: [{ tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: false }] })
+  assert.deepEqual(dia(seg, qua, d).violacoes, [])
+})
+
+// sequenciaValida / proximasBatidas
+
+test('sequenciaValida_aceitaPrefixos', () => {
+  assert.equal(sequenciaValida([]), true)
+  assert.equal(sequenciaValida(jornada(seg, '08:00')), true)
+  assert.equal(sequenciaValida(jornada(seg, '08:00', '12:00', '13:00', '17:00')), true)
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), b(seg, 'FIM', '12:00')]), true)
+})
+
+test('sequenciaValida_rejeitaRetornoAntesDaSaida', () => {
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), b(seg, 'SAIDA_ALMOCO', '12:00'), b(seg, 'RETORNO', '11:00')]), false)
+})
+
+test('sequenciaValida_rejeitaDuplicado', () => {
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), b(seg, 'INICIO', '09:00')]), false)
+})
+
+test('sequenciaValida_rejeitaFimAposSaidaSemRetorno', () => {
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), b(seg, 'SAIDA_ALMOCO', '12:00'), b(seg, 'FIM', '17:00')]), false)
+})
+
+test('sequenciaValida_rejeitaHorarioIgualOuSemInicio', () => {
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), b(seg, 'FIM', '08:00')]), false)
+  assert.equal(sequenciaValida([b(seg, 'FIM', '08:00')]), false)
+})
+
+test('proximasBatidas_todosOsEstados', () => {
+  assert.deepEqual(proximasBatidas([]), ['INICIO'])
+  assert.deepEqual(proximasBatidas(jornada(seg, '08:00')), ['SAIDA_ALMOCO', 'FIM'])
+  assert.deepEqual(proximasBatidas(jornada(seg, '08:00', '12:00')), ['RETORNO'])
+  assert.deepEqual(proximasBatidas(jornada(seg, '08:00', '12:00', '13:00')), ['FIM'])
+  assert.deepEqual(proximasBatidas(jornada(seg, '08:00', '12:00', '13:00', '17:00')), [])
+  assert.deepEqual(proximasBatidas([b(seg, 'INICIO', '08:00'), b(seg, 'FIM', '12:00')]), [])
+})
+
+// trabalhadoAoVivoMin
+
+test('trabalhadoAoVivo_somaIntervaloAberto', () => {
+  const agora = `${seg}T10:30:00`
+  assert.equal(trabalhadoAoVivoMin([], agora), 0)
+  assert.equal(trabalhadoAoVivoMin(jornada(seg, '08:00'), agora), 150)
+  assert.equal(trabalhadoAoVivoMin(jornada(seg, '08:00', '12:00'), `${seg}T12:40:00`), 240)
+  assert.equal(trabalhadoAoVivoMin(jornada(seg, '08:00', '12:00', '13:00'), `${seg}T13:30:00`), 270)
+  assert.equal(trabalhadoAoVivoMin(jornada(seg, '08:00', '12:00', '13:00', '17:00'), `${seg}T20:00:00`), 480)
+})
+
+// periodo
+
+test('periodo_ultimos30', () => {
+  assert.deepEqual(periodo(configApp, qua), { inicio: '2026-10-27', fim: qua })
+})
+
+const custom = (ini, fim) => ({ periodoModo: 'CUSTOM', diaIni: ini, diaFim: fim, tema: 'SISTEMA' })
+const p = (inicio, fim) => ({ inicio, fim })
+
+test('periodo_custom_inicioNoMesAtual', () => {
+  assert.deepEqual(periodo(custom(21, 20), '2026-11-25'), p('2026-11-21', '2026-12-20'))
+})
+
+test('periodo_custom_inicioAindaNaoChegou_usaMesAnterior', () => {
+  assert.deepEqual(periodo(custom(21, 20), '2026-11-10'), p('2026-10-21', '2026-11-20'))
+})
+
+test('periodo_custom_viradaDeAno', () => {
+  assert.deepEqual(periodo(custom(21, 20), '2026-01-05'), p('2025-12-21', '2026-01-20'))
+})
+
+test('periodo_custom_mesmoMes', () => {
+  assert.deepEqual(periodo(custom(1, 31), '2026-11-25'), p('2026-11-01', '2026-11-30'))
+})
+
+test('periodo_custom_dia31EmFevereiro', () => {
+  assert.deepEqual(periodo(custom(1, 31), '2027-02-10'), p('2027-02-01', '2027-02-28'))
+  assert.deepEqual(periodo(custom(31, 30), '2027-02-10'), p('2027-01-31', '2027-02-28'))
+  assert.deepEqual(periodo(custom(31, 30), '2027-02-28'), p('2027-02-28', '2027-03-30'))
+})
+
+// resumoPeriodo
+
+test('resumoPeriodo_somaDiasSaldoEViolacoes', () => {
+  const d = dados([...jornada(seg, '08:00', '12:00', '12:30', '16:30'), ...jornada(ter, '08:00', '12:00')])
+  const r = resumoPeriodo(resumos({ inicio: dom, fim: qua }, qua, d))
+  assert.deepEqual(r, { diasTrabalhados: 2, saldoMin: -240, violacoes: 1 })
+})
+
+// avisos
+
+test('avisos_tiposMinutosEOrdem', () => {
+  const bs = [...jornada(seg, '08:00', '12:00', '14:30', '18:30'), // almoço 150, saldo 0
+    // ter: dia útil sem batida → falta automática 480
+    b(qua, 'INICIO', '08:00')] // hoje sem FIM: nada
+  const lidos = new Set([`ALMOCO_ACIMA|${seg}`])
+  const av = avisos(qua, dados(bs, { lidos }))
+  assert.deepEqual(av, [
+    aviso('HORA_FALTA', ter, 480, false),
+    aviso('ALMOCO_ACIMA', seg, 150, true),
+  ])
+})
+
+test('avisos_naoLidosPrimeiroDepoisDataDesc', () => {
+  const bs = [...inicioFim(seg, '08:00', '12:00'), ...inicioFim(ter, '08:00', '12:00')]
+  const av = avisos(qua, dados(bs, { lidos: new Set([`HORA_FALTA|${ter}`]) }))
+  assert.deepEqual(av.map(a => [a.dataJornada, a.lido]), [[seg, false], [ter, true]])
+})
+
+test('avisos_naoLidosEmDataDecrescente', () => {
+  const bs = [...inicioFim(seg, '08:00', '12:00'), ...inicioFim(ter, '08:00', '12:00')]
+  assert.deepEqual(avisos(qua, dados(bs)).map(a => a.dataJornada), [ter, seg])
+})
+
+test('avisos_semFinalizarEExtra', () => {
+  const bs = [...jornada(seg, '06:00', '12:00', '13:00'), ...jornada(ter, '06:00', '12:00', '13:00', '19:00')]
+  const av = avisos(qua, dados(bs))
+  assert.ok(contem(av, aviso('SEM_FINALIZAR', seg, 0, false)))
+  assert.ok(contem(av, aviso('EXTRA_ACIMA', ter, 240, false)))
+  assert.ok(!av.some(a => a.tipo === 'HORA_FALTA' && a.dataJornada === seg))
+})
+
+test('avisos_somemAposCorrecao', () => {
+  const antes = jornada(ter, '08:00', '12:00', '13:00')
+  const lidos = new Set([`SEM_FINALIZAR|${ter}`])
+  assert.ok(contem(avisos(qua, dados(antes, { lidos })), aviso('SEM_FINALIZAR', ter, 0, true)))
+  const depois = [...antes, b(ter, 'FIM', '17:00')]
+  assert.deepEqual(avisos(qua, dados(depois, { lidos })), [])
+})
+
+test('avisos_hojeComFimAbaixoDaMeta_horaFalta', () => {
+  const av = avisos(qua, dados(inicioFim(qua, '08:00', '12:00')))
+  assert.deepEqual(av, [aviso('HORA_FALTA', qua, 240, false)])
+})
+
+test('avisos_soDentroDoPeriodoAteHoje', () => {
+  const config = custom(24, 23) // 24/11 até 23/12
+  const bs = [...inicioFim(seg, '08:00', '12:00'), ...inicioFim(ter, '08:00', '12:00')]
+  const av = avisos(qua, dados(bs, { config }))
+  assert.deepEqual(av.map(a => a.dataJornada), [ter])
+})
+
+// sugestões do revisor
+
+test('trabalhadoMin_truncaSegundosComoChronoUnit', () => {
+  const ib = (i, f) => [{ ...b(seg, 'INICIO', '00:00'), horario: `${seg}T${i}` }, { ...b(seg, 'FIM', '00:00'), horario: `${seg}T${f}` }]
+  assert.equal(trabalhadoMin(ib('08:00:30', '09:00:00')), 59)
+  assert.equal(trabalhadoMin(ib('08:00:59', '08:01:58')), 0)
+  // trunc(-0,5) = -0 (floor daria -1); === porque o assert/strict usa Object.is e -0 !== 0 lá
+  assert.ok(trabalhadoMin(ib('08:00:30', '08:00:00')) === 0)
+})
+
+test('trabalhadoAoVivo_agoraAntesDoInicio_zero', () => {
+  assert.equal(trabalhadoAoVivoMin(jornada(seg, '08:00'), `${seg}T07:00:00`), 0)
+})
+
+test('avisos_batidaFuturaDentroDoPeriodo_naoGeraAviso', () => {
+  const config = custom(24, 23) // 24/11 até 23/12; hoje = 25/11
+  const qui = '2026-11-26'
+  const av = avisos(qua, dados(jornada(qui, '08:00', '12:00', '14:30', '18:30'), { config })) // almoço 150 > 120
+  assert.deepEqual(av, [])
+})
+
+// montarDados (D17)
+
+const vazio = { escala_dia: [], batida: [], abono: [], config_violacao: [], aviso_lido: [], config_app: [] }
+
+test('montarDados_tudoVazio_daPadroes', () => {
+  const d = montarDados(vazio)
+  assert.deepEqual(d, { ...PADROES, batidas: [], abonos: [], lidos: new Set() })
+  assert.deepEqual(PADROES.escala, escala)
+  assert.deepEqual(PADROES.violacoes, violacoes)
+  assert.deepEqual(PADROES.config, configApp)
+})
+
+test('montarDados_escalaParcial_completaComPadroes', () => {
+  const d = montarDados({ ...vazio, escala_dia: [{ user_id: 'u', dia_semana: 1, minutos_min: 300, folga: false }] })
+  assert.deepEqual(d.escala, [{ diaSemana: 1, minutosMin: 300, folga: false }, ...escala.slice(1)])
+})
+
+test('montarDados_converteSnakeCaseDeTodasAsTabelas', () => {
+  const d = montarDados({
+    escala_dia: [],
+    batida: [{ id: 'x', user_id: 'u', data_jornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }],
+    abono: [{ user_id: 'u', data: ter, motivo: 'médico' }],
+    config_violacao: [{ user_id: 'u', tipo: 'EXTRA_ACIMA', limite_min: 30, ativa: false }],
+    aviso_lido: [{ user_id: 'u', tipo: 'HORA_FALTA', data_jornada: ter }],
+    config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO' }],
+  })
+  assert.deepEqual(d.batidas, [{ id: 'x', dataJornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }])
+  assert.deepEqual(d.abonos, [{ data: ter, motivo: 'médico' }])
+  assert.deepEqual(d.violacoes, [...violacoes.slice(0, 2), { tipo: 'EXTRA_ACIMA', limiteMin: 30, ativa: false }])
+  assert.deepEqual(d.lidos, new Set([`HORA_FALTA|${ter}`]))
+  assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO' })
+})
+
+test('montarDados_horarioSemSegundosOuComFracao_normalizaPara19', () => {
+  const comBatida = horario => montarDados({ ...vazio, batida: [{ id: 'x', data_jornada: qua, tipo: 'INICIO', horario, editada: false }] })
+  const esperado = comBatida('2026-11-25T08:00:00')
+  assert.deepEqual(comBatida('2026-11-25T08:00'), esperado)
+  assert.deepEqual(comBatida('2026-11-25T08:00:00.123'), esperado)
+  assert.equal(esperado.batidas[0].horario, '2026-11-25T08:00:00')
+})
+
+// agoraLocal (D21) e datas
+
+test('agoraLocal_usaHoraLocalTruncadaNoSegundo', () => {
+  assert.equal(agoraLocal(new Date(2026, 10, 25, 8, 5, 9, 999)), '2026-11-25T08:05:09')
+  assert.equal(agoraLocal(new Date(2026, 0, 1, 0, 0, 0)), '2026-01-01T00:00:00') // perto da meia-noite: UTC daria outro dia
+  assert.match(agoraLocal(), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+})
+
+test('somarDias_eDiaSemana_viradaDeMesEAno', () => {
+  assert.equal(somarDias('2026-11-30', 1), '2026-12-01')
+  assert.equal(somarDias('2026-12-31', 1), '2027-01-01')
+  assert.equal(somarDias('2026-03-01', -1), '2026-02-28')
+  assert.equal(diaSemana(seg), 1)
+  assert.equal(diaSemana(dom), 7)
+  assert.equal(diaSemana(sab), 6)
+})

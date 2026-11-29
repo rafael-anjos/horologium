@@ -5,7 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.*
 import com.horologium.app.domain.*
 import com.horologium.app.domain.TipoBatida.*
+import io.github.jan.supabase.auth.status.RefreshFailureCause
+import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -19,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import java.time.DayOfWeek
 import java.time.LocalDate
 
+@OptIn(ExperimentalCoroutinesApi::class) // runCurrent
 @RunWith(RobolectricTestRunner::class)
 class SyncTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
@@ -27,10 +31,16 @@ class SyncTest {
     private val repo = HorologiumRepository(db)
     private val dia = LocalDate.of(2026, 11, 23)
     private val uid = "u1"
+    private val prefs = ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("sync", 0)
+        .also { it.edit().clear().commit() }
 
     @After fun fecha() = db.close()
 
-    private class Fake(var falharEm: Int = -1, val nuvem: Map<String, List<JsonObject>> = emptyMap(), val selectFalha: String? = null) : Remoto {
+    private class Fake(
+        var falharEm: Int = -1, val nuvem: Map<String, List<JsonObject>> = emptyMap(), val selectFalha: String? = null,
+        val bloqueio: CompletableDeferred<Unit>? = null,
+    ) : Remoto {
+        val noSelect = CompletableDeferred<Unit>()
         val chamadas = mutableListOf<String>()
         val linhas = mutableListOf<JsonObject>()
         private var tentativas = 0
@@ -46,6 +56,8 @@ class SyncTest {
         // Como o PostgREST: respeita o range e corta em max-rows (aqui 500, abaixo da página pedida).
         override suspend fun select(tabela: String, userId: String, ordem: List<String>, de: Long, ate: Long): List<JsonObject> {
             ordens[tabela] = ordem
+            noSelect.complete(Unit)
+            bloqueio?.await()
             if (tabela == selectFalha) error("rede")
             val l = nuvem[tabela].orEmpty()
             return l.subList(minOf(de.toInt(), l.size), minOf(ate.toInt() + 1, de.toInt() + 500, l.size))
@@ -176,9 +188,10 @@ class SyncTest {
         val antes = repo.dados.first()
         var sessao: String? = uid
         val f = Fake(nuvem = mapOf("escala_dia" to listOf(escala(1, 420))), selectFalha = "aviso_lido")
-        val erro = runCatching { restaurarOuSair({ restaurar(db, f, uid) }, { sessao = null }) }.exceptionOrNull()
+        val erro = runCatching { restaurarAposLogin(db, f, prefs, { uid }) { sessao = null } }.exceptionOrNull()
         assertTrue(erro is FalhaRestauracao)
         assertNull(sessao)
+        assertNull(prefs.getString("restaurado_uid", null))
         assertEquals(antes, repo.dados.first())
         assertTrue(dao.fila().isEmpty())
     }
@@ -198,30 +211,246 @@ class SyncTest {
         assertTrue(d.abonos.isEmpty())
     }
 
-    @Test fun excluirContaSoLimpaFilaEDeslogaSeORpcDerCerto() = runTest {
+    @Test fun excluirContaSoLimpaOAparelhoEDeslogaSeORpcDerCerto() = runTest {
         repo.abonar(dia, "local")
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 300, false))
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        val antes = repo.dados.first()
         var saiu = false
-        val erro = runCatching { apagarConta({ error("rede") }, dao::limparFila) { saiu = true } }.exceptionOrNull()
+        val erro = runCatching { excluirContaELimpar({ error("rede") }, db, prefs) { saiu = true } }.exceptionOrNull()
         assertEquals("rede", erro?.message)
         assertFalse(saiu)
-        assertEquals(1, dao.fila().size)
+        assertEquals(antes, repo.dados.first())
+        assertEquals(2, dao.fila().size)
+        assertEquals(uid, prefs.getString("restaurado_uid", null))
 
-        apagarConta({}, dao::limparFila) { saiu = true }
+        excluirContaELimpar({}, db, prefs) { saiu = true }
         assertTrue(saiu)
-        assertTrue(dao.fila().isEmpty())
-        assertEquals(listOf("local"), repo.dados.first().abonos.map { it.motivo }) // registros ficam no aparelho
+        assertAparelhoLimpo()
     }
 
     @Test fun excluirContaTerminaMesmoSeQuemChamouForCancelado() = runTest {
         repo.abonar(dia, "local")
         val rpcNoServidor = CompletableDeferred<Unit>()
         var saiu = false
-        val tela = launch { apagarConta({ rpcNoServidor.await() }, dao::limparFila) { saiu = true } }
+        val tela = launch { excluirContaELimpar({ rpcNoServidor.await() }, db, prefs) { saiu = true } }
         runCurrent() // RPC em andamento
         tela.cancel() // girou a tela / saiu do Perfil
         rpcNoServidor.complete(Unit)
         tela.join()
         assertTrue(saiu)
         assertTrue(dao.fila().isEmpty())
+    }
+
+    private fun abono(d: LocalDate, motivo: String) = buildJsonObject { put("user_id", uid); put("data", d.toString()); put("motivo", motivo) }
+    private fun lido(tipo: TipoAviso, d: LocalDate) = buildJsonObject { put("user_id", uid); put("tipo", tipo.name); put("data_jornada", d.toString()) }
+
+    private suspend fun assertAparelhoLimpo() {
+        val semente = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
+            .addCallback(AppDatabase.seed).allowMainThreadQueries().build()
+        val esperado = HorologiumRepository(semente).dados.first()
+        semente.close()
+        val d = repo.dados.first()
+        assertEquals(esperado, d) // escala, violações e config exatamente no seed
+        assertTrue(d.batidas.isEmpty() && d.abonos.isEmpty() && d.lidos.isEmpty())
+        assertTrue(dao.fila().isEmpty())
+        assertNull(prefs.getString("restaurado_uid", null))
+    }
+
+    // 1. Limpeza local (D15)
+    @Test fun limparAparelhoApagaTudoEVoltaAoSeed() = runTest {
+        repo.baterPonto(INICIO, dia.atTime(8, 0))
+        repo.abonar(dia.minusDays(1), "médico")
+        repo.marcarLidos(listOf(AvisoLido(TipoAviso.HORA_FALTA, dia)))
+        repo.salvarEscala(EscalaDia(DayOfWeek.SATURDAY, 0, true))
+        repo.salvarViolacao(ConfigViolacao(TipoViolacao.EXTRA_ACIMA, 30, false))
+        repo.salvarConfig(ConfigApp(PeriodoModo.CUSTOM, 1, 31, Tema.ESCURO))
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        limparAparelho(db, prefs)
+        assertAparelhoLimpo()
+    }
+
+    @Test fun sairELimparSoDeslogaDepoisDeLimpar() = runTest {
+        repo.abonar(dia, "local")
+        var sessao: String? = uid
+        val erro = runCatching { limparESair({ error("disco") }) { sessao = null } }.exceptionOrNull()
+        assertEquals("disco", erro?.message)
+        assertEquals(uid, sessao) // limpeza falhou: continua logado, dados da conta não ficam órfãos
+        assertEquals(1, repo.dados.first().abonos.size)
+
+        limparESair({ limparAparelho(db, prefs) }) { sessao = null }
+        assertNull(sessao)
+        assertAparelhoLimpo()
+    }
+
+    @Test fun sairELimparRecusaComFilaPendenteSemDeslogarNemLimpar() = runTest {
+        repo.abonar(dia, "não enviado")
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        val antes = repo.dados.first()
+        var sessao: String? = uid
+        val erro = runCatching { sairELimparAparelho(db, prefs) { sessao = null } }.exceptionOrNull()
+        assertTrue(erro is IllegalStateException)
+        assertEquals(uid, sessao)
+        assertEquals(antes, repo.dados.first())
+        assertEquals(1, dao.fila().size)
+        assertEquals(uid, prefs.getString("restaurado_uid", null))
+
+        processarFila(dao, Fake(), uid)
+        sairELimparAparelho(db, prefs) { sessao = null }
+        assertNull(sessao)
+        assertAparelhoLimpo()
+    }
+
+    @Test fun emailSoViraNullSemSessaoRefreshFailureSegueLogado() = runTest {
+        val salvo: suspend () -> String? = { "a@b.c" }
+        val offline = SessionStatus.RefreshFailure(RefreshFailureCause.NetworkError(RuntimeException("sem rede")))
+        assertEquals("a@b.c", emailDaSessao(offline, salvo))
+        assertNull(emailDaSessao(offline) { null }) // nada salvo: login
+        assertNull(emailDaSessao(SessionStatus.NotAuthenticated(isSignOut = true), salvo))
+        assertNull(emailDaSessao(SessionStatus.NotAuthenticated(isSignOut = false), salvo))
+    }
+
+    // 4. puxar (D18)
+    @Test fun puxarSubstituiBatidaEditadaNaNuvem() = runTest {
+        val b = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        processarFila(dao, Fake(), uid)
+        val editada = JsonObject(batida(b.id, INICIO, 7) + ("editada" to JsonPrimitive(true)))
+        puxar(db, Fake(nuvem = mapOf("batida" to listOf(editada))), uid)
+        val local = repo.dados.first().batidas.single()
+        assertEquals(dia.atTime(7, 0), local.horario)
+        assertTrue(local.editada)
+        assertTrue(dao.fila().isEmpty()) // puxar não reenvia
+    }
+
+    @Test fun puxarApagaBatidaAbonoELidoApagadosNaNuvem() = runTest {
+        val fica = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        repo.baterPonto(SAIDA_ALMOCO, dia.atTime(12, 0))
+        repo.abonar(dia.minusDays(1), "a"); repo.abonar(dia.minusDays(2), "b")
+        repo.marcarLidos(listOf(AvisoLido(TipoAviso.HORA_FALTA, dia), AvisoLido(TipoAviso.SEM_FINALIZAR, dia)))
+        processarFila(dao, Fake(), uid)
+        val nuvem = mapOf(
+            "batida" to listOf(batida(fica.id, INICIO, 8)),
+            "abono" to listOf(abono(dia.minusDays(1), "a")),
+            "aviso_lido" to listOf(lido(TipoAviso.SEM_FINALIZAR, dia)),
+        )
+        puxar(db, Fake(nuvem = nuvem), uid)
+        val d = repo.dados.first()
+        assertEquals(listOf(fica.id), d.batidas.map { it.id })
+        assertEquals(listOf(dia.minusDays(1)), d.abonos.map { it.data })
+        assertEquals(setOf(AvisoLido(TipoAviso.SEM_FINALIZAR, dia)), d.lidos)
+    }
+
+    @Test fun puxarNaoTocaChavePendenteUpsertNemDelete() = runTest {
+        val apagada = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        processarFila(dao, Fake(), uid)
+        // Offline: batida apagada (DELETE); batida, abono e lido novos (UPSERT).
+        repo.excluirBatida(apagada.id)
+        val nova = repo.baterPonto(INICIO, dia.plusDays(1).atTime(9, 0))
+        repo.abonar(dia, "local")
+        repo.marcarLidos(listOf(AvisoLido(TipoAviso.HORA_FALTA, dia)))
+        val nuvem = mapOf("batida" to listOf(batida(apagada.id, INICIO, 8)), "abono" to listOf(abono(dia, "nuvem")))
+        puxar(db, Fake(nuvem = nuvem), uid)
+        val d = repo.dados.first()
+        assertEquals(listOf(nova.id), d.batidas.map { it.id }) // DELETE pendente não volta; UPSERT pendente não some
+        assertEquals("local", d.abonos.single().motivo)
+        assertEquals(setOf(AvisoLido(TipoAviso.HORA_FALTA, dia)), d.lidos)
+    }
+
+    @Test fun puxarMantemEscalaViolacaoEConfigAusentesNaNuvem() = runTest {
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 300, false))
+        repo.salvarConfig(ConfigApp(tema = Tema.ESCURO))
+        processarFila(dao, Fake(), uid)
+        val antes = repo.dados.first()
+        puxar(db, Fake(nuvem = mapOf("escala_dia" to listOf(escala(2, 360)))), uid)
+        val d = repo.dados.first()
+        assertEquals(300, d.escala.first { it.diaSemana == DayOfWeek.MONDAY }.minutosMin)
+        assertEquals(360, d.escala.first { it.diaSemana == DayOfWeek.TUESDAY }.minutosMin)
+        assertEquals(antes.violacoes, d.violacoes)
+        assertEquals(ConfigApp(tema = Tema.ESCURO), d.config)
+    }
+
+    @Test fun puxarPaginaAlemDe1000SemApagarAsDasPaginasSeguintes() = runTest {
+        (1..1500).forEach { dao.upsert(BatidaE("id%05d".format(it), dia, INICIO, dia.atTime(8, 0), false)) }
+        puxar(db, Fake(nuvem = mapOf("batida" to (1..2001).map { batida("id%05d".format(it), INICIO, 9) })), uid)
+        val d = repo.dados.first()
+        assertEquals(2001, d.batidas.size)
+        assertTrue(d.batidas.all { it.horario == dia.atTime(9, 0) })
+    }
+
+    // 5 e 6. Guarda restaurado_uid (D18): sem a flag deste uid, o worker faz a união em vez de puxar.
+    private suspend fun workerSemFlagNaoApaga(flag: String?) {
+        val soLocal = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        dao.limparFila() // instalação que nunca enviou: só a guarda impede a deleção
+        flag?.let { prefs.edit().putString("restaurado_uid", it).commit() }
+        val f = Fake(nuvem = mapOf("batida" to listOf(batida("n1", FIM, 17))))
+        assertTrue(sincronizar(db, f, uid, prefs))
+        assertEquals(setOf(soLocal.id, "n1"), repo.dados.first().batidas.map { it.id }.toSet())
+        assertTrue(f.linhas.any { it["id"]?.jsonPrimitive?.content == soLocal.id }) // enfileirada e enviada
+        assertEquals(uid, prefs.getString("restaurado_uid", null))
+    }
+
+    @Test fun workerSemFlagRestauraEmVezDePuxar() = runTest { workerSemFlagNaoApaga(null) }
+
+    // 6 + D18a: aparelho restaurado por outra conta é limpo antes; os dados dela não sobem para esta.
+    @Test fun workerComFlagDeOutroUidLimpaERestauraSemSubirDadosDaOutra() = runTest {
+        val deA = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 300, false))
+        prefs.edit().putString("restaurado_uid", "outro").commit()
+        val f = Fake(nuvem = mapOf("batida" to listOf(batida("n1", FIM, 17))))
+        assertTrue(sincronizar(db, f, uid, prefs))
+        val d = repo.dados.first()
+        assertEquals(listOf("n1"), d.batidas.map { it.id })
+        assertEquals(480, d.escala.first { it.diaSemana == DayOfWeek.MONDAY }.minutosMin) // seed, não a escala de A
+        assertFalse(f.linhas.any { it["id"]?.jsonPrimitive?.content == deA.id })
+        assertEquals(uid, prefs.getString("restaurado_uid", null))
+    }
+
+    @Test fun limpezaEsperaOWorkerEmAndamentoENaoVazaDados() = runTest {
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        val libera = CompletableDeferred<Unit>()
+        val f = Fake(nuvem = mapOf("batida" to listOf(batida("deA", INICIO, 8))), bloqueio = libera)
+        var sessao: String? = uid
+        val worker = launch { rodarSync(db, f, prefs) { sessao } }
+        runCurrent()
+        f.noSelect.await() // worker na rede, fora da transação
+        val limpeza = launch { sairELimparAparelho(db, prefs) { sessao = null } }
+        runCurrent()
+        assertEquals(uid, sessao) // ainda esperando a trava
+        libera.complete(Unit)
+        worker.join(); limpeza.join()
+        assertNull(sessao)
+        assertAparelhoLimpo()
+    }
+
+    @Test fun exclusaoEsperaOWorkerEmAndamentoENaoVazaDados() = runTest {
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        val libera = CompletableDeferred<Unit>()
+        val f = Fake(nuvem = mapOf("batida" to listOf(batida("deA", INICIO, 8))), bloqueio = libera)
+        var sessao: String? = uid
+        val worker = launch { rodarSync(db, f, prefs) { sessao } }
+        runCurrent()
+        f.noSelect.await() // worker na rede, fora da transação
+        val exclusao = launch { excluirContaELimpar({}, db, prefs) { sessao = null } }
+        runCurrent()
+        assertEquals(uid, sessao) // ainda esperando a trava
+        libera.complete(Unit)
+        worker.join(); exclusao.join()
+        assertNull(sessao)
+        assertAparelhoLimpo()
+    }
+
+    @Test fun workerComFlagEnviaEDepoisPuxa() = runTest {
+        val soLocal = repo.baterPonto(INICIO, dia.atTime(8, 0))
+        processarFila(dao, Fake(), uid)
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        assertTrue(sincronizar(db, Fake(), uid, prefs))
+        assertFalse(soLocal.id in repo.dados.first().batidas.map { it.id }) // apagada na web
+    }
+
+    @Test fun workerNaoPuxaSeOEnvioFalhar() = runTest {
+        repo.baterPonto(INICIO, dia.atTime(8, 0))
+        prefs.edit().putString("restaurado_uid", uid).commit()
+        assertFalse(sincronizar(db, Fake(falharEm = 0), uid, prefs))
+        assertEquals(1, repo.dados.first().batidas.size)
     }
 }

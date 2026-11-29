@@ -11,8 +11,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val app = applicationContext as HorologiumApplication
         val nuvem = app.nuvem ?: return Result.success() // sem config: app 100% offline
-        val uid = nuvem.userId() ?: return Result.success() // sem sessão: fila espera o login
-        return if (processarFila(app.db.dao(), nuvem, uid)) Result.success() else Result.retry()
+        return when (rodarSync(app.db, nuvem, app.prefsSync, nuvem::userId)) {
+            true -> Result.success()
+            false -> Result.retry()
+            null -> if (nuvem.renovacaoFalhou()) Result.retry() else Result.success() // sem sessão: fila espera o login
+        }
     }
 }
 

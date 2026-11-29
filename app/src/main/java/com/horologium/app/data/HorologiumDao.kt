@@ -37,6 +37,11 @@ interface HorologiumDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(b: BatidaE)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(a: AbonoE)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(l: AvisoLidoE)
+    // Puxar (D18): chaves locais para apagar o que a web apagou.
+    @Query("SELECT id FROM batida") suspend fun idsBatidas(): List<String>
+    @Query("SELECT data FROM abono") suspend fun datasAbonos(): List<LocalDate>
+    @Query("SELECT * FROM aviso_lido") suspend fun todosLidos(): List<AvisoLidoE>
+    @Delete suspend fun excluir(l: AvisoLidoE)
     @Query("DELETE FROM fila_sync WHERE id = :id") suspend fun removerDaFila(id: Long)
     @Query("DELETE FROM fila_sync") suspend fun limparFila()
     @Query("SELECT COUNT(*) FROM fila_sync") fun tamanhoFila(): Flow<Int>
