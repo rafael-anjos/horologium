@@ -11,7 +11,7 @@ Base de aceite Android: `.\gradlew.bat testDebugUnitTest assembleDebug` → BUIL
 - **D4** Visual das pílulas segue o CSS do protótipo; prioridade segue doc §5.5.
 - **D5** Postgres sem `updated_at`/`deleted`; sync faz DELETE real.
 - **D6** Sem lib de navegação: abas com `rememberSaveable`, sheets via estado `Sheet?` + `ModalBottomSheet`.
-- **D7** Todas as libs no version catalog já no T1a (Room, WorkManager, supabase-kt, Ktor, Robolectric, compose-ui-test), versões compatíveis com **compileSdk 35**; `checkDebugAarMetadata` deve passar. Ninguém mexe em Gradle depois do T1a sem aprovação.
+- **D7** Todas as libs no version catalog já no T1a (Room, WorkManager, supabase-kt, Ktor, Robolectric, compose-ui-test), versões compatíveis com **compileSdk 35**; `checkDebugAarMetadata` deve passar. Ninguém mexe em Gradle depois do T1a sem aprovação. *Atualizado na Fase 2 (deploy item 4): compileSdk/targetSdk 36; só o Robolectric subiu (4.14.1 → 4.16, o primeiro com SDK 36; o 4.15 para no 35). AGP 8.10.1 e as demais libs continuam iguais e já compilam com o 36; subir as libs que o lint aponta é tarefa separada.*
 - **D8** `android:allowBackup="false"`.
 - **D9** minSdk 26 (java.time sem desugaring).
 - **D10** Login aparece ao abrir só se: há config Supabase, não há sessão e o banco local não tem batidas. "Continuar offline" esconde até o processo terminar. Login também em Perfil > Conta.

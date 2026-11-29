@@ -2,7 +2,7 @@
 
 Objetivo: publicar o app na Play Store com o backup no Supabase funcionando. As fases seguem a ordem em que precisam ser feitas. Um item marcado como **[bloqueia]** impede a publicação.
 
-Estado atual: o MVP está aprovado, com 101 testes Android e 27 de SQL, e gera o APK de debug. Ele ainda não rodou em aparelho nem foi ligado a um Supabase real.
+Estado atual: o MVP está aprovado, com 107 testes Android e 30 de SQL, e gera o APK de debug. Ele ainda não rodou em aparelho nem foi ligado a um Supabase real.
 
 ## Fase 1: Supabase de produção
 1. **[bloqueia]** Criar o projeto de produção. Se quiser, crie também um de teste/staging.
@@ -26,7 +26,7 @@ Estado atual: o MVP está aprovado, com 101 testes Android e 27 de SQL, e gera o
    - Passa pelo ciclo dev → revisor → testador → gerente.
 2. **[bloqueia] Política de privacidade.** Precisa estar numa URL pública e dizer quais dados são coletados (e-mail e registros de ponto), onde ficam (Supabase) e como pedir a exclusão.
 3. **[bloqueia] Ícone do app.** Criar um adaptive icon em `res/mipmap-*`, com foreground e background. Hoje o lint avisa que ele não existe.
-4. **[bloqueia] targetSdk.** A Play exige que apps novos usem o targetSdk do Android mais recente, no prazo que ela define. Conferir na Play Console a exigência vigente. Se for 36, instalar `platforms;android-36` e subir compileSdk/targetSdk para 36. Isso libera também libs AndroidX mais novas (hoje estão travadas para o 35, ver D7). Depois, rodar a suíte e revisar edge-to-edge e back predictivo.
+4. **[feito] targetSdk.** compileSdk/targetSdk = 36, Robolectric 4.16 (único upgrade necessário; AGP 8.10.1 aceita o 36). Sem `screenOrientation`/`resizeableActivity` no manifest, app já edge-to-edge (`enableEdgeToEdge`), BackHandler de login/sheets cobertos por testes. `clean testDebugUnitTest assembleDebug lintDebug` verde (107 testes); lint só aponta versões novas de libs. Texto original: A Play exige que apps novos usem o targetSdk do Android mais recente, no prazo que ela define. Conferir na Play Console a exigência vigente. Se for 36, instalar `platforms;android-36` e subir compileSdk/targetSdk para 36. Isso libera também libs AndroidX mais novas (hoje estão travadas para o 35, ver D7). Depois, rodar a suíte e revisar edge-to-edge e back predictivo.
 5. **[bloqueia] Licença das fontes.** Confirmar que a licença da Fontshare (ITF FFL) permite embutir Cabinet Grotesk e Clash Display num app distribuído. Se não permitir, trocar por uma fonte do sistema, o que mexe só em `ui/theme/Type.kt` e `res/font/`.
 6. Adicionar `dataExtractionRules` no manifest, excluindo tudo. Isso combina com `allowBackup=false` e tira o aviso do lint.
 

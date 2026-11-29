@@ -15,12 +15,12 @@ fun localProp(key: String) = "\"" + localProps.getProperty(key, "") + "\""
 
 android {
     namespace = "com.horologium.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.horologium.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "SUPABASE_URL", localProp("SUPABASE_URL"))

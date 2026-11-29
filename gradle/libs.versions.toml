@@ -1,4 +1,4 @@
-# Versões travadas para compileSdk 35 (D7): activity <1.11, core <1.17, lifecycle <2.9, Compose <1.9 exigem só 35.
+# compileSdk 36 desde a Fase 2 (D7); as versões abaixo ainda são as escolhidas para o 35 e compilam com o 36. Robolectric 4.16 = primeiro com SDK 36.
 [versions]
 agp = "8.10.1"
 kotlin = "2.1.21"
@@ -12,7 +12,7 @@ supabase = "3.1.4"
 ktor = "3.1.3"
 serialization = "1.8.1"
 junit = "4.13.2"
-robolectric = "4.14.1"
+robolectric = "4.16"
 androidxTestCore = "1.6.1"
 coroutines = "1.10.2"
 
