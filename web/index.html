@@ -125,9 +125,23 @@ button{touch-action:manipulation}
       <label class="field"><span class="cap">Senha</span><input id="l-senha" type="password" autocomplete="current-password" minlength="6" required></label>
       <p class="erro" id="l-erro" aria-live="polite"></p><p class="info" id="l-info" aria-live="polite"></p>
       <button class="btn" type="submit" id="b-entrar">Entrar</button>
-      <button class="btn soft" type="button" id="b-criar">Criar conta</button>
       <button class="lnk" type="button" id="b-esqueci">Esqueci a senha</button>
+      <button class="btn soft" type="button" id="b-ir-cad">Criar conta</button>
     </form>
+    <form id="f-cad" novalidate hidden>
+      <span class="lbl">Criar conta</span>
+      <label class="field"><span class="cap">E-mail</span><input id="c-email" type="email" autocomplete="username" required></label>
+      <label class="field"><span class="cap">Senha (mínimo 6 caracteres)</span><input id="c-senha" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label class="field"><span class="cap">Confirmar senha</span><input id="c-senha2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <p class="erro" id="c-erro" aria-live="polite"></p>
+      <button class="btn" type="submit" id="b-cadastrar">Cadastrar</button>
+      <button class="lnk" type="button" id="b-ir-login">Já tenho conta: entrar</button>
+    </form>
+    <div id="enviado" class="col" style="gap:12px" hidden>
+      <h2 id="v-t" tabindex="-1" style="font-size:20px;margin:0">Verifique seu e-mail</h2>
+      <p id="v-msg"></p>
+      <button class="btn" type="button" id="b-voltar-login">Voltar para o login</button>
+    </div>
     <form id="f-nova" novalidate hidden>
       <span class="lbl">Nova senha</span>
       <label class="field"><span class="cap">Nova senha (mínimo 6 caracteres)</span><input id="n-senha" type="password" autocomplete="new-password" minlength="6" required></label>

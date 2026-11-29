@@ -629,54 +629,73 @@ document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click'
 const tela = (qual) => {
   $('#entrada').hidden = qual === 'app';
   $('#app').hidden = $('#nav').hidden = qual !== 'app';
-  $('#f-login').hidden = qual !== 'login';
-  $('#f-nova').hidden = qual !== 'nova';
-  $('#espera').hidden = qual !== 'espera';
+  $('#ent-sub').textContent = qual === 'cadastro' ? 'Crie sua conta para usar o Horologium.' : 'Entre com sua conta para usar o Horologium.';
+  for (const [id, q] of [['#f-login', 'login'], ['#f-cad', 'cadastro'], ['#enviado', 'enviado'], ['#f-nova', 'nova'], ['#espera', 'espera']]) $(id).hidden = qual !== q;
 };
 const erroL = $('#l-erro'), infoL = $('#l-info');
-/** Mostra [msg] em #l-erro e marca [campos] com aria-invalid; sem msg, limpa tudo. */
-function erroLogin(msg, campos = ['#l-email', '#l-senha']) {
-  erroL.textContent = msg || '';
-  for (const c of ['#l-email', '#l-senha']) {
+/** Mostra [msg] em [erroId] e marca [campos] (dentre [todos]) com aria-invalid; sem msg, limpa tudo. */
+function marcarErro(erroId, todos, msg, campos = todos) {
+  $('#' + erroId).textContent = msg || '';
+  for (const c of todos) {
     const on = !!msg && campos.includes(c);
-    for (const [k, v] of [['aria-invalid', 'true'], ['aria-describedby', 'l-erro']]) on ? $(c).setAttribute(k, v) : $(c).removeAttribute(k);
+    for (const [k, v] of [['aria-invalid', 'true'], ['aria-describedby', erroId]]) on ? $(c).setAttribute(k, v) : $(c).removeAttribute(k);
   }
 }
-const credenciais = () => {
-  const e = $('#l-email').value.trim(), s = $('#l-senha').value;
-  if (!e.includes('@') || s.length < 6) { erroLogin('Informe o e-mail e uma senha com pelo menos 6 caracteres.', [!e.includes('@') && '#l-email', s.length < 6 && '#l-senha']); return null; }
-  return [e, s];
-};
-async function ocupado(fn) {
-  const bts = document.querySelectorAll('#f-login button');
+const erroLogin = (msg, campos) => marcarErro('l-erro', ['#l-email', '#l-senha'], msg, campos);
+const erroCad = (msg, campos) => marcarErro('c-erro', ['#c-email', '#c-senha', '#c-senha2'], msg, campos);
+async function ocupado(form, fn) {
+  const bts = document.querySelectorAll(form + ' button');
   bts.forEach(b => { b.disabled = true; });
-  erroLogin(''); infoL.textContent = '';
+  erroLogin(''); erroCad(''); infoL.textContent = '';
   try { await fn(); } finally { bts.forEach(b => { b.disabled = false; }); }
 }
+function irPara(qual) {
+  erroLogin(''); erroCad(''); infoL.textContent = '';
+  if (qual === 'cadastro') $('#c-email').value = $('#l-email').value.trim();
+  if (qual === 'login') { $('#c-senha').value = $('#c-senha2').value = ''; }
+  tela(qual);
+  $(qual === 'cadastro' ? '#c-email' : '#l-email').focus();
+}
+/** Tela de confirmação depois de enviar um link por e-mail (cadastro ou redefinição). */
+function mostrarEnviado(texto) {
+  $('#v-msg').textContent = texto;
+  $('#c-senha').value = $('#c-senha2').value = $('#l-senha').value = '';
+  tela('enviado');
+  $('#v-t').focus();
+}
+$('#b-ir-cad').addEventListener('click', () => irPara('cadastro'));
+$('#b-ir-login').addEventListener('click', () => irPara('login'));
+$('#b-voltar-login').addEventListener('click', () => irPara('login'));
 $('#f-login').addEventListener('submit', e => {
   e.preventDefault();
-  const c = credenciais(); if (!c) return;
-  ocupado(async () => {
-    const { error } = await sb.auth.signInWithPassword({ email: c[0], password: c[1] });
+  const em = $('#l-email').value.trim(), s = $('#l-senha').value;
+  if (!em.includes('@') || s.length < 6) return erroLogin('Informe o e-mail e uma senha com pelo menos 6 caracteres.', [!em.includes('@') && '#l-email', s.length < 6 && '#l-senha']);
+  ocupado('#f-login', async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: em, password: s });
     if (!error) $('#l-senha').value = '';
     if (error) erroLogin(/confirm/i.test(error.message) ? 'Confirme o e-mail pelo link que enviamos antes de entrar.' : 'Não foi possível entrar. Confira o e-mail, a senha e a conexão.');
   });
 });
-$('#b-criar').addEventListener('click', () => {
-  const c = credenciais(); if (!c) return;
-  ocupado(async () => {
-    const { data, error } = await sb.auth.signUp({ email: c[0], password: c[1], options: { emailRedirectTo: location.origin } });
-    if (error) erroLogin('Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.', ['#l-email']);
-    else if (!data.session) infoL.textContent = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois toque em Entrar.';
+$('#f-cad').addEventListener('submit', e => {
+  e.preventDefault();
+  const em = $('#c-email').value.trim(), s = $('#c-senha').value, s2 = $('#c-senha2').value;
+  if (!em.includes('@')) return erroCad('Informe um e-mail válido.', ['#c-email']);
+  if (s.length < 6) return erroCad('A senha precisa ter pelo menos 6 caracteres.', ['#c-senha']);
+  if (s !== s2) return erroCad('As senhas não coincidem.', ['#c-senha2']);
+  ocupado('#f-cad', async () => {
+    const { data, error } = await sb.auth.signUp({ email: em, password: s, options: { emailRedirectTo: location.origin } });
+    if (error) return erroCad('Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.', ['#c-email']);
+    $('#l-email').value = em;
+    if (!data.session) mostrarEnviado(`Enviamos um link de confirmação para ${em}. Abra o link para ativar a conta e depois entre com seu e-mail e senha.`);
   });
 });
 $('#b-esqueci').addEventListener('click', () => {
-  const e = $('#l-email').value.trim();
-  if (!e.includes('@')) { erroLogin('Informe o e-mail para redefinir a senha.', ['#l-email']); infoL.textContent = ''; return; }
-  ocupado(async () => {
-    const { error } = await sb.auth.resetPasswordForEmail(e, { redirectTo: location.origin });
+  const em = $('#l-email').value.trim();
+  if (!em.includes('@')) { erroLogin('Informe o e-mail para redefinir a senha.', ['#l-email']); infoL.textContent = ''; return; }
+  ocupado('#f-login', async () => {
+    const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin });
     if (error) erroLogin('Não foi possível enviar o link. Verifique a conexão e tente de novo.', []);
-    else infoL.textContent = 'Enviamos um link para redefinir a senha.';
+    else mostrarEnviado(`Enviamos um link para redefinir a senha para ${em}. Abra o link neste navegador para escolher a nova senha.`);
   });
 });
 $('#f-nova').addEventListener('submit', async e => {
@@ -708,7 +727,7 @@ function saiu() {
   uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
   ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
   delete document.documentElement.dataset.theme;
-  $('#l-senha').value = '';
+  $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
   tela('login');
 }
 $('#b-tentar').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); data.session ? entrou(data.session) : saiu(); });

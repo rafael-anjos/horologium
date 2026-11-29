@@ -69,27 +69,31 @@ internal fun GateLogin(
     }
 }
 
-/** [criarConta] devolve false quando a conta foi criada mas falta confirmar o e-mail. [fechar] só depois de entrar. */
+private enum class Modo { LOGIN, CADASTRO, ENVIADO }
+
+/** Login e cadastro em telas separadas; o link enviado (cadastro ou senha) abre uma tela própria. [criarConta] devolve false quando falta confirmar o e-mail. [fechar] só depois de entrar. */
 @Composable
 fun LoginScreen(
     entrar: suspend (String, String) -> Unit, criarConta: suspend (String, String) -> Boolean, redefinir: suspend (String) -> Unit,
     fechar: () -> Unit,
 ) {
     val c = Horologium.colors
+    var modo by rememberSaveable { mutableStateOf(Modo.LOGIN) }
     var email by rememberSaveable { mutableStateOf("") }
-    var senha by remember { mutableStateOf("") } // senha fora do Bundle salvo
+    var senha by remember { mutableStateOf("") } // senhas fora do Bundle salvo
+    var confirmar by remember { mutableStateOf("") }
     var carregando by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
-    var info by remember { mutableStateOf<String?>(null) }
+    var enviado by rememberSaveable { mutableStateOf("") }
     var tentar by remember { mutableStateOf<(() -> Unit)?>(null) }
     // shortcut: rotação durante o login cancela e desloga (decisão c), mover a ação para o ViewModel se incomodar
     val scope = rememberCoroutineScope()
 
-    fun rodar(falha: String, comSenha: Boolean = true, acao: suspend () -> Unit) {
-        // Sem guard de carregando: botões e campo de senha (dono do Done) ficam desabilitados enquanto a ação roda.
-        if ('@' !in email) { erro = if (comSenha) "Informe o e-mail e uma senha com pelo menos 6 caracteres." else "Informe o e-mail para redefinir a senha."; return }
-        if (comSenha && senha.length < 6) { erro = "Informe o e-mail e uma senha com pelo menos 6 caracteres."; return }
-        carregando = true; erro = null; info = null; tentar = null
+    fun ir(para: Modo) { modo = para; erro = null; tentar = null; senha = ""; confirmar = "" }
+
+    fun rodar(falha: String, acao: suspend () -> Unit) {
+        // Sem guard de carregando: botões e campos (donos do Done) ficam desabilitados enquanto a ação roda.
+        carregando = true; erro = null; tentar = null
         scope.launch {
             try {
                 acao()
@@ -97,7 +101,7 @@ fun LoginScreen(
                 throw e
             } catch (e: FalhaRestauracao) {
                 erro = "Não foi possível baixar seus dados. Verifique a conexão e tente de novo."
-                tentar = { rodar(falha, comSenha, acao) }
+                tentar = { rodar(falha, acao) }
             } catch (e: Exception) {
                 erro = falha
             } finally {
@@ -106,9 +110,28 @@ fun LoginScreen(
         }
     }
 
-    val doEntrar = { rodar("Não foi possível entrar. Confira o e-mail, a senha e a conexão.") { entrar(email, senha); fechar() } }
-    // D14: parado, Voltar segue para o sistema e fecha o app; só engole durante o entrar/restaurar, que sair da tela cancelaria.
+    val doEntrar = {
+        if ('@' !in email || senha.length < 6) erro = "Informe o e-mail e uma senha com pelo menos 6 caracteres."
+        else rodar("Não foi possível entrar. Confira o e-mail, a senha e a conexão.") { entrar(email, senha); fechar() }
+    }
+    val doCadastrar = {
+        erro = when {
+            '@' !in email -> "Informe um e-mail válido."
+            senha.length < 6 -> "A senha precisa ter pelo menos 6 caracteres."
+            senha != confirmar -> "As senhas não coincidem."
+            else -> null
+        }
+        if (erro == null) rodar("Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.") {
+            if (criarConta(email, senha)) fechar()
+            else {
+                enviado = "Enviamos um link de confirmação para $email. Abra o link para ativar a conta e depois entre com seu e-mail e senha."
+                ir(Modo.ENVIADO)
+            }
+        }
+    }
+    // D14: no login parado, Voltar segue para o sistema e fecha o app; só engole durante o entrar/restaurar, que sair da tela cancelaria.
     BackHandler(enabled = carregando) {}
+    BackHandler(enabled = !carregando && modo != Modo.LOGIN) { ir(Modo.LOGIN) }
     Surface(Modifier.fillMaxSize(), color = c.bg) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -116,42 +139,69 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text("Horologium", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-                Text("Entre com sua conta para usar o Horologium. Seus registros ficam salvos no aparelho e na nuvem.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                Text(
+                    if (modo == Modo.CADASTRO) "Crie sua conta para usar o Horologium."
+                    else "Entre com sua conta para usar o Horologium. Seus registros ficam salvos no aparelho e na nuvem.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                )
                 Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (modo == Modo.ENVIADO) {
+                        Text("Verifique seu e-mail", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                        Text(enviado, style = MaterialTheme.typography.bodyMedium)
+                        BotaoPrimario("Voltar para o login") { ir(Modo.LOGIN) }
+                        return@Column
+                    }
+                    val cadastro = modo == Modo.CADASTRO
+                    if (cadastro) Text("Criar conta", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     OutlinedTextField(
                         email, { email = it.trim() }, Modifier.fillMaxWidth(), label = { Text("E-mail") }, singleLine = true,
                         enabled = !carregando,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     )
                     OutlinedTextField(
-                        senha, { senha = it }, Modifier.fillMaxWidth(), label = { Text("Senha") }, singleLine = true,
+                        senha, { senha = it }, Modifier.fillMaxWidth(),
+                        label = { Text(if (cadastro) "Senha (mínimo 6 caracteres)" else "Senha") }, singleLine = true,
                         enabled = !carregando, visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (cadastro) ImeAction.Next else ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { doEntrar() }),
                     )
-                    (erro ?: info)?.let {
-                        Text(it, color = if (erro != null) c.badT else c.muted, style = MaterialTheme.typography.bodySmall,
+                    if (cadastro) OutlinedTextField(
+                        confirmar, { confirmar = it }, Modifier.fillMaxWidth(), label = { Text("Confirmar senha") }, singleLine = true,
+                        enabled = !carregando, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { doCadastrar() }),
+                    )
+                    erro?.let {
+                        Text(it, color = c.badT, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     tentar?.let { BotaoPrimario("Tentar de novo", !carregando, it) }
-                    BotaoPrimario("Entrar", !carregando, doEntrar)
-                    BotaoSecundario("Criar conta", !carregando) {
-                        rodar("Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.") {
-                            if (criarConta(email, senha)) fechar()
-                            else info = "Conta criada. Confirme pelo link enviado ao seu e-mail e depois toque em Entrar."
+                    if (cadastro) {
+                        BotaoPrimario("Cadastrar", !carregando, doCadastrar)
+                        LinkTexto("Já tenho conta: entrar", !carregando) { ir(Modo.LOGIN) }
+                    } else {
+                        BotaoPrimario("Entrar", !carregando, doEntrar)
+                        LinkTexto("Esqueci a senha", !carregando) {
+                            if ('@' !in email) erro = "Informe o e-mail para redefinir a senha."
+                            else rodar("Não foi possível enviar o link. Verifique a conexão e tente de novo.") {
+                                redefinir(email)
+                                enviado = "Enviamos um link para redefinir a senha para $email."
+                                ir(Modo.ENVIADO)
+                            }
                         }
+                        BotaoSecundario("Criar conta", !carregando) { ir(Modo.CADASTRO) }
                     }
-                }
-                TextButton(
-                    { rodar("Não foi possível enviar o link. Verifique a conexão e tente de novo.", comSenha = false) {
-                        redefinir(email); info = "Enviamos um link para redefinir a senha."
-                    } },
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !carregando,
-                ) {
-                    Text("Esqueci a senha", color = if (carregando) c.muted.copy(alpha = 0.38f) else c.muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LinkTexto(texto: String, habilitado: Boolean, onClick: () -> Unit) {
+    val c = Horologium.colors
+    TextButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = habilitado) {
+        Text(texto, color = if (habilitado) c.muted else c.muted.copy(alpha = 0.38f), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

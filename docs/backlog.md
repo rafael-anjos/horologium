@@ -175,6 +175,7 @@ Decisão do Rafael, final: (1) o Android só entra com conta; (2) https://horolo
   - `shortcut: a sessão fica no localStorage (padrão do supabase-js), legível por um XSS; a CSP + textContent são a defesa; migrar para cookie httpOnly exigiria backend.`
 - **D23** Auth na web:
   - Tela de login com o visual do protótipo (tokens do `:root`, card branco, botão preto): e-mail + senha (mínimo 6, a mesma regra do Android), "Entrar", "Criar conta" e "Esqueci a senha".
+  - 2026-11-29 (Android e web): login e cadastro em telas separadas. Login só com e-mail e senha; cadastro com e-mail, senha e confirmar senha. Depois de cadastrar (ou pedir nova senha), uma tela própria avisa que o link foi enviado, com "Voltar para o login".
   - `createClient(URL, KEY, { auth: { flowType: 'implicit', detectSessionInUrl: false, persistSession: true } })`; o `app.js` lê os tokens do hash, limpa a URL com `history.replaceState` e chama `setSession` (*ajustado no TW2: com `detectSessionInUrl: true` o token ficava no histórico do Voltar*). O fluxo é implicit porque os links de confirmação e de redefinição pedidos pelo Android abrem na web, e o PKCE exige o verifier do mesmo cliente.
   - signUp sem sessão mostra "Conta criada. Confirme pelo link enviado ao seu e-mail e depois toque em Entrar."
   - "Esqueci a senha" chama `resetPasswordForEmail(email, { redirectTo: location.origin })`. O evento `PASSWORD_RECOVERY` abre o formulário "Nova senha", que chama `updateUser({ password })`.

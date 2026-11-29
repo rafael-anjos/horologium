@@ -26,8 +26,10 @@ class LoginScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val redefinidos = mutableListOf<String>()
 
+    private val cadastrados = mutableListOf<Pair<String, String>>()
+
     private fun abrir(entrar: suspend (String, String) -> Unit = { _, _ -> }) = rule.setContent {
-        HorologiumTheme(Tema.CLARO) { LoginScreen(entrar, { _, _ -> true }, { redefinidos += it }) {} }
+        HorologiumTheme(Tema.CLARO) { LoginScreen(entrar, { e, s -> cadastrados += e to s; false }, { redefinidos += it }) {} }
     }
 
     private fun preencher() {
@@ -104,8 +106,57 @@ class LoginScreenTest {
         abrir()
         rule.onNodeWithText("E-mail").performTextInput("a@b.com") // senha não é exigida
         rule.onNodeWithText("Esqueci a senha").performScrollTo().performClick()
-        rule.onNodeWithText("Enviamos um link para redefinir a senha.").assertExists()
+        rule.onNodeWithText("Verifique seu e-mail").assertExists()
+        rule.onNodeWithText("Enviamos um link para redefinir a senha para a@b.com.").assertExists()
         assertEquals(listOf("a@b.com"), redefinidos)
+    }
+
+    @Test fun loginNaoTemConfirmarSenhaECadastroEhOutraTela() {
+        abrir()
+        rule.onNodeWithText("Confirmar senha").assertDoesNotExist()
+        rule.onNodeWithText("Criar conta").performScrollTo().performClick()
+        rule.onNodeWithText("Confirmar senha").assertExists()
+        rule.onNodeWithText("Entrar").assertDoesNotExist()
+        rule.onNodeWithText("Já tenho conta: entrar").performScrollTo().performClick()
+        rule.onNodeWithText("Entrar").assertExists()
+        rule.onNodeWithText("Confirmar senha").assertDoesNotExist()
+    }
+
+    @Test fun cadastroComSenhasDiferentesNaoChama() {
+        abrir()
+        rule.onNodeWithText("Criar conta").performScrollTo().performClick()
+        rule.onNodeWithText("E-mail").performTextInput("a@b.com")
+        rule.onNodeWithText("Senha (mínimo 6 caracteres)").performTextInput("123456")
+        rule.onNodeWithText("Confirmar senha").performTextInput("123457")
+        rule.onNodeWithText("Cadastrar").performScrollTo().performClick()
+        rule.onNodeWithText("As senhas não coincidem.").assertExists()
+        assertTrue(cadastrados.isEmpty())
+    }
+
+    @Test fun cadastroAbreTelaDeLinkEnviadoEVoltaProLogin() {
+        abrir()
+        rule.onNodeWithText("Criar conta").performScrollTo().performClick()
+        rule.onNodeWithText("E-mail").performTextInput("a@b.com")
+        rule.onNodeWithText("Senha (mínimo 6 caracteres)").performTextInput("123456")
+        rule.onNodeWithText("Confirmar senha").performTextInput("123456")
+        rule.onNodeWithText("Cadastrar").performScrollTo().performClick()
+        assertEquals(listOf("a@b.com" to "123456"), cadastrados)
+        rule.onNodeWithText("Verifique seu e-mail").assertExists()
+        rule.onNodeWithText("Enviamos um link de confirmação para a@b.com", substring = true).assertExists()
+        rule.onNodeWithText("Cadastrar").assertDoesNotExist()
+        rule.onNodeWithText("Voltar para o login").performClick()
+        rule.onNodeWithText("Entrar").assertExists()
+    }
+
+    @Test fun voltarDoSistemaNoCadastroVaiProLogin() {
+        var paraOSistema = 0
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.addCallback { paraOSistema++ } }
+        abrir()
+        rule.onNodeWithText("Criar conta").performScrollTo().performClick()
+        rule.waitForIdle() // BackHandler do cadastro registrado
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText("Entrar").assertExists()
+        assertEquals(0, paraOSistema)
     }
 
     @Test fun falhaNaRestauracaoMostraErroETentarDeNovo() {
