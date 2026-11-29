@@ -6,6 +6,8 @@ Estado atual: o MVP está aprovado, com 107 testes Android e 30 de SQL, e gera o
 
 Código em https://github.com/rafael-anjos/horologium. O protótipo visual (`docs/prototype.html`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve o arquivo da `master` pelo raw do GitHub, então cada push o atualiza em até 5 min. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
 
+Supabase: projeto `sigsijflnvynmpgbddhg`, região **us-west-2 (Oregon)**, com `0001` e `0002` aplicadas em 2026-11-28. Conferido: `has_table_privilege('postgres','auth.users','delete') = true`, RLS e a policy `dono` nas 6 tabelas, anon sem acesso (REST devolve 401) e sem EXECUTE em `excluir_conta`. O aviso do advisor sobre `rls_auto_enable` é do próprio Supabase (event trigger) e pode ser ignorado. Por estar fora do Brasil, a política de privacidade precisa citar a transferência internacional (art. 33 da LGPD). Faltam os itens 3 (Auth/SMTP) e 5 (teste com 2 contas) da Fase 1.
+
 ## Fase 1: Supabase de produção
 1. **[bloqueia]** Criar o projeto de produção. Se quiser, crie também um de teste/staging.
 2. **[bloqueia]** Aplicar `supabase/migrations/0001_init.sql`, pelo SQL Editor ou com `npx supabase db push`.
