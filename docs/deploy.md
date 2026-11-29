@@ -4,6 +4,8 @@ Objetivo: publicar o app na Play Store com o backup no Supabase funcionando. As 
 
 Estado atual: o MVP está aprovado, com 107 testes Android e 30 de SQL, e gera o APK de debug. Ele ainda não rodou em aparelho nem foi ligado a um Supabase real.
 
+Código em https://github.com/rafael-anjos/horologium. O protótipo visual (`docs/prototype.html`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve o arquivo da `master` pelo raw do GitHub, então cada push o atualiza em até 5 min. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
+
 ## Fase 1: Supabase de produção
 1. **[bloqueia]** Criar o projeto de produção. Se quiser, crie também um de teste/staging.
 2. **[bloqueia]** Aplicar `supabase/migrations/0001_init.sql`, pelo SQL Editor ou com `npx supabase db push`.
