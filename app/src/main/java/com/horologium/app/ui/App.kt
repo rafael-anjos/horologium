@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.horologium.app.HorologiumApplication
+import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
 import com.horologium.app.ui.login.GateLogin
 import com.horologium.app.ui.history.HistoryScreen
@@ -81,7 +82,7 @@ private enum class Aba(val rotulo: String, val icone: ImageVector) {
 }
 
 @Composable
-fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA) = HorologiumTheme(tema) {
+fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA) = HorologiumTheme(tema, paleta) {
     // Sem config (só debug e testes, D14) abre direto.
     val nuvem = (LocalContext.current.applicationContext as? HorologiumApplication)?.nuvem
     if (nuvem == null) Telas(vm)

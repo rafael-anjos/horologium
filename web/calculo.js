@@ -12,7 +12,7 @@ export const PADROES = Object.freeze({
     { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
     { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
   ],
-  config: { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA' },
+  config: { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA' },
 })
 
 const utc = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10),
@@ -42,7 +42,7 @@ export function montarDados(linhas) {
     abonos: linhas.abono.map(a => ({ data: a.data, motivo: a.motivo })),
     violacoes: PADROES.violacoes.map(v => vios.get(v.tipo) ?? { ...v }),
     lidos: new Set(linhas.aviso_lido.map(l => `${l.tipo}|${l.data_jornada}`)),
-    config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema } : { ...PADROES.config },
+    config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema, paleta: c.paleta ?? 'LIMA' } : { ...PADROES.config },
   }
 }
 

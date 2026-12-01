@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
 
 // .pill/.field 14px, .card/.btn 25px
@@ -24,13 +25,13 @@ private val HorologiumShapes = Shapes(
 )
 
 @Composable
-fun HorologiumTheme(tema: Tema = Tema.SISTEMA, content: @Composable () -> Unit) {
+fun HorologiumTheme(tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA, content: @Composable () -> Unit) {
     val escuro = when (tema) {
         Tema.SISTEMA -> isSystemInDarkTheme()
         Tema.CLARO -> false
         Tema.ESCURO -> true
     }
-    val c = if (escuro) EscuroColors else ClaroColors
+    val c = horologiumColors(paleta, escuro)
     val base = if (escuro) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = c.pri, onPrimary = c.onpri,

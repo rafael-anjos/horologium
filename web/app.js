@@ -196,7 +196,7 @@ async function salvarViolacao(v) {
 async function salvarConfig(c) {
   const ok = n => Number.isInteger(n) && n >= 1 && n <= 31;
   exigir(ok(c.diaIni) && ok(c.diaFim), 'Dia do período deve ficar entre 1 e 31');
-  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema });
+  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema, paleta: c.paleta });
 }
 async function marcarLidos(lista) {
   // shortcut: um upsert por aviso, como o Android enfileira; mandar em lote se "Marcar todos" ficar lento.
@@ -204,12 +204,23 @@ async function marcarLidos(lista) {
 }
 
 /* ---------- render ---------- */
+// D29: o login abre com a última paleta e tema usados neste aparelho. Valores fora da lista caem no padrão (Lima, sistema).
+const VISUAL = 'horologium.visual';
+function aplicarVisual(tema, paleta) {
+  const r = document.documentElement.dataset;
+  if (tema === 'CLARO' || tema === 'ESCURO') r.theme = tema === 'ESCURO' ? 'dark' : 'light'; else delete r.theme;
+  if (paleta === 'MARINHO' || paleta === 'FLORESTA') r.paleta = paleta; else delete r.paleta;
+}
+function visualSalvo() {
+  try { const v = JSON.parse(localStorage.getItem(VISUAL)) || {}; aplicarVisual(v.tema, v.paleta); } catch { aplicarVisual(); }
+}
+visualSalvo();
 function atualizar() {
   if (!L) return;
   d = montarDados(L);
-  const t = d.config.tema;
-  if (t === 'SISTEMA') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t === 'ESCURO' ? 'dark' : 'light';
+  const { tema, paleta } = d.config;
+  aplicarVisual(tema, paleta);
+  try { localStorage.setItem(VISUAL, JSON.stringify({ tema, paleta })); } catch { /* sem storage: o login só não lembra a paleta */ }
   renderHome();
   if (ui.aba === 'hist') renderHist();
   if (ui.aba === 'perfil') renderPerfil();
@@ -231,23 +242,19 @@ function renderHome() {
   };
   const botoes = encerrada ? h('button', { class: 'btn soft', disabled: true }, 'Jornada encerrada') : h('div', { class: 'row', style: 'width:100%' }, prox.map(botao));
 
-  let tl = null, pg = null;
+  let tl = null;
   if (bs.length) {
     const nos = bs.map((b, k) => h('span', { class: 'tn' + (pop && k === bs.length - 1 ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${hhmm(b.horario)}` }, h('i'), h('b', {}, hhmm(b.horario))));
-    if (!encerrada) nos.push(h('span', { class: 'tn p', role: 'img', 'aria-label': 'Próxima batida ainda não registrada' }, h('i'), h('b', {}, '--:--')));
+    if (!encerrada) nos.push(h('span', { class: 'tn p', role: 'img', 'aria-label': 'Próxima batida ainda não registrada' }, h('i')));
     tl = h('div', { class: 'tl', role: 'group', 'aria-label': 'Linha do tempo da jornada' }, nos.flatMap((n, k) => k ? [h('span', { class: 'ln' + (!encerrada && k === nos.length - 1 ? ' d' : '') }), n] : [n]));
-    pg = h('div', { class: 'col', style: 'gap:6px' },
-      h('div', { class: 'prog', id: 'pgb', role: 'progressbar', 'aria-label': 'Progresso da jornada', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, h('i')),
-      h('span', { class: 'cap', id: 'pgt' }));
   }
   const hojeCard = card('col', h('div', { class: 'row sb', style: 'align-items:flex-start' },
     h('div', { class: 'col' }, h('span', { class: 'muted' }, nomeDia(hoje)), h('span', { class: 'time', id: 'now' }), h('span', { class: 'muted' }, `${dia(hoje)} de ${mes(hoje)} de ${anoN(hoje)}`)),
     h('div', { class: 'col', style: 'align-items:flex-end;text-align:right;gap:2px' },
-      h('span', { id: 'wkt', style: 'font-family:var(--fd);font-size:20px' }, fm(vivo)), h('span', { class: 'cap' }, 'trabalhadas hoje'),
+      h('span', { id: 'wkt', class: 'n20' }, fm(vivo)), h('span', { class: 'cap' }, 'trabalhadas hoje'),
       encerrada && chip(s > 0 ? 'Hora extra ' + sg(s) : s < 0 ? 'Hora falta ' + sg(s) : 'Jornada cumprida', cor(s), 'margin-top:4px'))),
-  tl, pg, botoes);
+  tl, botoes);
   hojeCard.style.gap = '14px';
-  homeMeta = r0.metaMin;
 
   const p = periodo(d.config, hoje), dias = resumos(p, hoje, d), rp = resumoPeriodo(dias);
   const stat = (i, v, l) => card('stat', icf(i), h('b', {}, v), h('span', { class: 'lbl muted' }, l));
@@ -277,16 +284,16 @@ function renderHome() {
   const viol = nl.filter(a => VIOLACOES.includes(a.tipo)).length, falta = nl.filter(a => a.tipo === 'HORA_FALTA').length, semFim = nl.filter(a => a.tipo === 'SEM_FINALIZAR').length;
   const mini = (i, n) => h('span', { class: 'mini' }, icf(i), String(n));
   const avisosCard = h('button', { class: 'card', 'aria-label': `Avisos: ${pl(nl.length, 'não lido', 'não lidos')}, ${pl(viol, 'violação', 'violações')}, ${pl(falta, 'hora falta', 'horas falta')}, ${semFim} sem finalizar`, on: { click: e => abrirAvisos(e.currentTarget) } },
-    h('span', { class: 'row lbl' }, icf('inbox', 'muted'), ' Avisos'),
-    h('span', { class: 'col' }, h('span', { class: 'cap' }, 'notificações'), h('span', { style: 'font-family:var(--fd);font-size:20px' }, String(nl.length))),
+    h('span', { class: 'row lbl' }, icf('inbox'), ' Avisos'),
+    h('span', { class: 'col' }, h('span', { class: 'cap' }, 'notificações'), h('span', { class: 'n20' }, String(nl.length))),
     h('span', { class: 'row', style: 'gap:6px' }, mini('warn', viol), mini('minus', falta), mini('clock', semFim)),
     h('span', { class: 'btn sm', style: 'margin-top:auto' }, 'Ver todos'));
 
   const sem = semana(), horas = sem.reduce((a, r) => a + r.trabalhadoMin, 0), saldo = sem.reduce((a, r) => a + r.saldoMin, 0);
   const semanaCard = h('button', { class: 'card', 'aria-label': `Esta semana: ${fm(horas)} trabalhadas, saldo ${sg(saldo)}`, on: { click: e => abrirSemana(e.currentTarget) } },
-    h('span', { class: 'row lbl' }, icf('cal', 'muted'), ' Esta semana'),
+    h('span', { class: 'row lbl' }, icf('cal'), ' Esta semana'),
     h('span', { class: 'col' }, h('span', { class: 'cap' }, 'horas trabalhadas'),
-      h('span', { class: 'row sb', style: 'align-items:baseline' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(horas)),
+      h('span', { class: 'row sb', style: 'align-items:baseline' }, h('span', { class: 'n20' }, fm(horas)),
         h('span', { class: 'cap', style: saldo ? `color:var(--${saldo < 0 ? 'badT' : 'okT'})` : null }, sg(saldo)))),
     h('span', { class: 'bars' }, sem.map((r, i) => h('div', { class: r.data === hoje ? 'h' : '' },
       r.trabalhadoMin > 0 && h('span', { class: 'b', style: `height:${Math.min(36, Math.max(4, 36 * r.trabalhadoMin / 600))}px` }), 'DSTQQSS'[i]))));
@@ -296,8 +303,7 @@ function renderHome() {
     periodoCard, h('div', { class: 'two' }, avisosCard, semanaCard));
   tick();
 }
-let pop = false, homeMeta = 0;
-const pgTxt = (m, g) => g ? (m >= g ? 'Meta de ' + fm(g) + ' cumprida' : 'Faltam ' + fm(g - m) + ' para a meta de ' + fm(g)) : 'Dia sem meta';
+let pop = false;
 function tick() {
   if (!d) return;
   const agora = agoraLocal();
@@ -305,11 +311,6 @@ function tick() {
   const n = $('#now'); if (n) n.textContent = hhmm(agora);
   const vivo = trabalhadoAoVivoMin(doDia(hoje), agora);
   const w = $('#wkt'); if (w) w.textContent = fm(vivo);
-  const g = $('#pgb');
-  if (g) {
-    const pc = homeMeta ? Math.min(100, Math.round(vivo / homeMeta * 100)) : 0;
-    g.setAttribute('aria-valuenow', pc); g.firstElementChild.style.width = pc + '%'; $('#pgt').textContent = pgTxt(vivo, homeMeta);
-  }
 }
 setInterval(tick, 1000);
 
@@ -327,9 +328,9 @@ function semana() {
 }
 
 /* ---------- folhas (sheets) ---------- */
-let opener = null, folhaAtual = null;
+let opener = null, folhaAtual = null, travaY = 0;
 const head = (t, s) => h('div', { class: 'row sb' },
-  h('div', { class: 'col' }, h('h2', { id: 'ovt', style: 'font-family:var(--fd);font-size:20px;font-weight:400' }, t), h('span', { class: 'cap' }, s)),
+  h('div', { class: 'col' }, h('h2', { id: 'ovt', class: 'n20' }, t), h('span', { class: 'cap' }, s)),
   h('button', { class: 'ib', 'data-close': true, 'aria-label': 'Fechar', on: { click: fecharFolha } }, ic('x')));
 /** [montar] devolve os filhos; é chamado de novo (refaz=true) quando os dados mudam com a folha aberta. */
 function abrirFolha(montar, from) {
@@ -340,7 +341,7 @@ function abrirFolha(montar, from) {
     const alvo = (foco && sh.querySelector(`[data-foco="${CSS.escape(foco)}"]`)) || (!refaz && sh.querySelector('[data-close]'));
     alvo && alvo.focus();
   };
-  if (!folhaAtual) opener = from || document.activeElement;
+  if (!folhaAtual) { opener = from || document.activeElement; travaY = scrollY; document.documentElement.classList.add('trava'); }
   folhaAtual = pintar;
   sh.style.animation = sh.style.transform = sh.style.transition = '';
   $('#app').inert = $('#nav').inert = true;
@@ -352,6 +353,7 @@ function fecharFolha() {
   folhaAtual = null;
   $('#app').inert = $('#nav').inert = false;
   $('#ov').classList.remove('on');
+  document.documentElement.classList.remove('trava'); scrollTo(0, travaY);
   // O redesenho troca os nós (e o rótulo da pílula muda): volta ao botão do mesmo dia, ou de mesmo aria-label.
   const dd = opener?.dataset?.dia, lab = opener?.getAttribute?.('aria-label');
   const alvo = opener?.isConnected ? opener : dd ? $(`.screen.on button[data-dia="${CSS.escape(dd)}"]`)
@@ -362,6 +364,8 @@ function fecharFolha() {
 function abrirDia(data, from) {
   const est = { edicao: null, abonando: false, motivo: '' };
   const erro = h('p', { class: 'erro', 'aria-live': 'polite' });
+  // Correção/lançamento e abono são excludentes: abrir um fecha o outro e limpa o erro.
+  const abrirForm = (edicao, abonando = false) => { erro.textContent = ''; est.edicao = edicao; est.abonando = abonando; folhaAtual(true); };
   abrirFolha(() => {
     const r = resumos({ inicio: data, fim: data }, hoje, d)[0], bs = r.batidas, prox = proximasBatidas(bs);
     const abono = d.abonos.find(a => a.data === data), folga = d.escala.find(e => e.diaSemana === diaSemana(data))?.folga === true;
@@ -370,12 +374,12 @@ function abrirDia(data, from) {
     const chips = h('div', { class: 'row', style: 'flex-wrap:wrap' },
       r.saldoMin > 0 && chip('Hora extra ' + sg(r.saldoMin), 'ok'), r.saldoMin < 0 && chip('Hora falta ' + sg(r.saldoMin), 'bad'),
       r.violacoes.map(v => chip('Violação: ' + textoViolacao(v, lim(v)), 'warn')), abono ? chip('Abonado') : folga && chip('Folga'));
-    const linhas = bs.length ? bs.map((b, k) => h('div', { class: 'row', style: 'min-height:64px;gap:12px' },
+    const linhas = bs.length ? bs.map((b, k) => h('div', { class: 'row bat' + (est.edicao?.b?.id === b.id ? ' editando' : '') },
       h('span', { class: 'ic' }, ic(ICONE_BATIDA[b.tipo])),
       h('span', { class: 'col', style: 'flex:1' }, h('span', {}, NOME_BATIDA[b.tipo]),
         h('span', { class: 'row', style: 'gap:6px' }, h('span', { class: 'cap' }, `${k + 1}ª batida`), b.editada && chip('editada'))),
       h('span', {}, hhmm(b.horario)),
-      h('button', { class: 'ib', style: 'background:none', 'aria-label': 'Corrigir batida', 'data-foco': 'pen' + b.id, on: { click: () => { erro.textContent = ''; est.edicao = { b }; folhaAtual(true); focarEdicao(); } } }, ic('pen', 'muted'))))
+      h('button', { class: 'ib', style: 'background:none', 'aria-label': `Corrigir ${NOME_BATIDA[b.tipo]}, ${hhmm(b.horario)}`, 'data-foco': 'pen' + b.id, on: { click: () => { abrirForm({ b }); focarEdicao(); } } }, ic('pen', 'muted'))))
       : [h('p', { class: 'muted', style: 'padding:12px 0' }, folga ? 'Dia de folga na escala.' : abono ? 'Dia abonado.' : 'Nenhuma batida neste dia.')];
 
     let edicao = null;
@@ -395,13 +399,13 @@ function abrirDia(data, from) {
         if (await rodar(() => corr ? corrigirBatida(corr.id, novo) : lancarBatida(data, tipo, novo), erro)) { est.edicao = null; folhaAtual(true); }
       };
       edicao = h('div', { class: 'col', style: 'gap:10px' },
-        h('span', { class: 'lbl', id: 'ed-t' }, corr ? 'Corrigir batida' : 'Lançar batida'),
+        h('span', { class: 'lbl', id: 'ed-t' }, corr ? `Corrigir ${NOME_BATIDA[corr.tipo]}` : 'Lançar batida'),
         tipos.length > 0 && h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo da batida' }, tipos.map(t => h('button', {
           class: 'fchip', 'aria-pressed': String(t === est.edicao.tipo), 'data-foco': 'tipo' + t, on: { click: () => { est.edicao.tipo = t; folhaAtual(true); } },
         }, NOME_BATIDA[t]))),
         h('label', { class: 'field' }, h('span', { class: 'cap' }, 'Horário'), inp),
-        h('div', { class: 'row' }, h('button', { class: 'btn', 'data-foco': 'lancar', on: { click: salvar } }, 'Salvar'),
-          h('button', { class: 'btn soft', 'data-foco': 'lancar', on: { click: () => { est.edicao = null; folhaAtual(true); } } }, 'Cancelar')));
+        h('div', { class: 'acoes' }, h('button', { class: 'btn', 'data-foco': 'lancar', on: { click: salvar } }, 'Salvar'),
+          h('button', { class: 'btn soft', 'data-foco': 'lancar', on: { click: () => abrirForm(null) } }, 'Cancelar')));
     }
 
     let abonoForm = null;
@@ -419,15 +423,15 @@ function abrirDia(data, from) {
       chips,
       abono && h('p', { class: 'muted lbl' }, 'Motivo: ' + abono.motivo),
       h('div', { class: 'row sb' },
-        h('div', { class: 'col' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(r.trabalhadoMin)), h('span', { class: 'cap' }, 'trabalhadas')),
-        h('div', { class: 'col', style: 'text-align:right' }, h('span', { style: `font-family:var(--fd);font-size:20px;color:var(--${r.saldoMin >= 0 ? 'okT' : 'badT'})` }, sg(r.saldoMin)), h('span', { class: 'cap' }, 'saldo'))),
+        h('div', { class: 'col' }, h('span', { class: 'n20' }, fm(r.trabalhadoMin)), h('span', { class: 'cap' }, 'trabalhadas')),
+        h('div', { class: 'col', style: 'text-align:right' }, h('span', { class: 'n20', style: `color:var(--${r.saldoMin >= 0 ? 'okT' : 'badT'})` }, sg(r.saldoMin)), h('span', { class: 'cap' }, 'saldo'))),
       h('div', { class: 'col' }, linhas),
       erro,
       edicao,
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', disabled: !prox.length, 'data-foco': 'lancar', on: { click: () => { erro.textContent = ''; est.edicao = { tipo: prox[0] }; folhaAtual(true); focarEdicao(); } } }, ic('plus'), 'Lançar batida'),
+      h('div', { class: 'acoes' },
+        h('button', { class: 'btn', disabled: !prox.length, 'data-foco': 'lancar', on: { click: () => { abrirForm({ tipo: prox[0] }); focarEdicao(); } } }, ic('plus'), 'Lançar batida'),
         abono ? h('button', { class: 'btn soft', 'data-foco': 'abono', on: { click: () => rodar(() => removerAbono(data), erro) } }, ic('cal'), 'Remover abono')
-          : h('button', { class: 'btn soft', 'data-foco': 'abono', 'aria-expanded': String(est.abonando), on: { click: () => { est.abonando = !est.abonando; folhaAtual(true); est.abonando && $('#ab-motivo').focus(); } } }, ic('cal'), 'Abono')),
+          : h('button', { class: 'btn soft', 'data-foco': 'abono', 'aria-expanded': String(est.abonando), on: { click: () => { abrirForm(null, !est.abonando); est.abonando && $('#ab-motivo').focus(); } } }, ic('cal'), 'Abono')),
       abonoForm,
     ];
   }, from);
@@ -476,8 +480,8 @@ function abrirSemana(from) {
     return [
       head('Esta semana', intervalo),
       h('div', { class: 'row sb' },
-        h('div', { class: 'col' }, h('span', { style: 'font-family:var(--fd);font-size:20px' }, fm(horas)), h('span', { class: 'cap' }, 'trabalhadas')),
-        h('div', { class: 'col', style: 'text-align:right' }, h('span', { style: `font-family:var(--fd);font-size:20px;color:var(--${saldo < 0 ? 'badT' : saldo > 0 ? 'okT' : 'ink'})` }, sg(saldo)), h('span', { class: 'cap' }, 'saldo até agora'))),
+        h('div', { class: 'col' }, h('span', { class: 'n20' }, fm(horas)), h('span', { class: 'cap' }, 'trabalhadas')),
+        h('div', { class: 'col', style: 'text-align:right' }, h('span', { class: 'n20', style: `color:var(--${saldo < 0 ? 'badT' : saldo > 0 ? 'okT' : 'ink'})` }, sg(saldo)), h('span', { class: 'cap' }, 'saldo até agora'))),
       // A lista abaixo diz o mesmo em texto; as barras ficam fora da árvore de acessibilidade.
       h('div', { class: 'bars', style: 'height:150px;padding-top:8px', 'aria-hidden': 'true' }, sem.map((r, i) => h('div', { class: r.data === hoje ? 'h' : '', style: 'width:44px' },
         r.trabalhadoMin > 0 && [h('span', { class: 'cap' }, fm(r.trabalhadoMin)), h('span', { class: 'b', style: `width:26px;border-radius:7px;height:${Math.min(110, Math.max(4, 110 * r.trabalhadoMin / 600))}px` })],
@@ -548,7 +552,7 @@ function renderHist() {
     h('div', { class: 'card col', style: 'gap:12px;padding:16px' }, h('span', { class: 'lbl muted' }, 'Consultar dias trabalhados'),
       seg('Tipo de busca', ['Dia', 'Mês', 'Ano', 'Período'], ui.busca, 'busca', ''), ctl,
       h('div', { class: 'row', style: 'flex-wrap:wrap' }, chip(rp.diasTrabalhados === 1 ? '1 dia trabalhado' : `${rp.diasTrabalhados} dias trabalhados`),
-        chip(`${sg(rp.saldoMin)} de saldo`, cor(rp.saldoMin)), chip(rp.violacoes === 1 ? '1 violação' : `${rp.violacoes} violações`, 'warn'))),
+        chip(`${sg(rp.saldoMin)} de saldo`, cor(rp.saldoMin)), chip(rp.violacoes === 1 ? '1 violação' : `${rp.violacoes} violações`, rp.violacoes ? 'warn' : ''))),
     h('div', { class: 'card' }, h('div', { class: 'row sb', style: 'padding-bottom:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Resultados'), h('span', { class: 'cap' }, 'toque para abrir o dia')),
       seg('Filtrar resultados', ['Todos', 'Extras', 'Faltas'], ui.flt, 'flt', 'fchip'),
       lista.length ? h('div', { class: 'list' }, lista.map(linha)) : h('p', { class: 'cap' }, 'Nenhum dia neste filtro.')));
@@ -557,28 +561,28 @@ function renderHist() {
 /* ---------- perfil ---------- */
 function renderPerfil() {
   const cfg = d.config;
-  const passo = (id, texto, valor, min, max, delta, salvar) => h('span', { class: 'step' },
-    h('button', { class: 'ib', 'aria-label': 'Diminuir', id: id + '-', disabled: valor <= min, on: { click: () => mudar(id + '-', () => salvar(Math.max(min, valor - delta))) } }, ic('minus')),
+  const passo = (id, nome, texto, valor, min, max, delta, salvar) => h('span', { class: 'step' },
+    h('button', { class: 'ib', 'aria-label': 'Diminuir ' + nome, id: id + '-', disabled: valor <= min, on: { click: () => mudar(id + '-', () => salvar(Math.max(min, valor - delta))) } }, ic('minus')),
     h('b', { 'aria-live': 'polite' }, texto),
-    h('button', { class: 'ib', 'aria-label': 'Aumentar', id: id + '+', disabled: valor >= max, on: { click: () => mudar(id + '+', () => salvar(Math.min(max, valor + delta))) } }, ic('plus')));
+    h('button', { class: 'ib', 'aria-label': 'Aumentar ' + nome, id: id + '+', disabled: valor >= max, on: { click: () => mudar(id + '+', () => salvar(Math.min(max, valor + delta))) } }, ic('plus')));
   const titulo = (t, s) => [h('h2', { class: 'lbl', style: 'font-weight:500' }, t), s && h('span', { class: 'cap', style: 'padding-bottom:8px' }, s)];
 
   const escala = [...d.escala].sort((a, b) => a.diaSemana - b.diaSemana).map(e => {
     const nome = DIAS[e.diaSemana - 1].split('-')[0], id = 'esc' + e.diaSemana;
-    return h('div', { class: 'set' }, h('span', { style: 'width:72px' }, nome),
+    return h('div', { class: 'esc-l' }, h('span', {}, nome),
       // folga=true mantém minutosMin: desligar a folga devolve a meta anterior.
-      e.folga ? chip('Folga', '', 'margin-right:auto') : passo(id, fm(e.minutosMin), e.minutosMin, 0, 1440, 30, v => salvarEscala({ ...e, minutosMin: v })),
+      e.folga ? chip('Folga') : passo(id, nome, fm(e.minutosMin), e.minutosMin, 0, 1440, 30, v => salvarEscala({ ...e, minutosMin: v })),
       h('span', { class: 'cap' }, 'Folga'),
       h('button', { class: 'sw', role: 'switch', 'aria-checked': String(e.folga), 'aria-label': `Folga na ${nome}`, id: id + 'sw', on: { click: () => mudar(id + 'sw', () => salvarEscala({ ...e, folga: !e.folga })) } }));
   });
   const viol = VIOLACOES.map(t => d.violacoes.find(v => v.tipo === t)).map(v =>
-    h('div', { class: 'set' }, h('span', {}, ROTULO_VIOLACAO[v.tipo]), passo('vio' + v.tipo, fm(v.limiteMin), v.limiteMin, 0, 1440, 15, x => salvarViolacao({ ...v, limiteMin: x })))); // ativa fica como está (D12)
+    h('div', { class: 'set' }, h('span', {}, ROTULO_VIOLACAO[v.tipo]), passo('vio' + v.tipo, 'limite de ' + ROTULO_VIOLACAO[v.tipo].toLowerCase(), fm(v.limiteMin), v.limiteMin, 0, 1440, 15, x => salvarViolacao({ ...v, limiteMin: x })))); // ativa fica como está (D12)
   const p = periodo(cfg, hoje), atual = `Período atual: ${curta(p.inicio)} – ${curta(p.fim)}`;
   const segBtns = (rot, ops, atualV, onSel, pref) => h('div', { class: 'seg', role: 'group', 'aria-label': rot },
     ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === atualV), id: pref + v, on: { click: () => v !== atualV && mudar(pref + v, () => onSel(v)) } }, t)));
   const ciclo = cfg.periodoModo === 'CUSTOM' ? [
-    h('div', { class: 'set' }, h('span', {}, 'Começa no dia'), passo('dini', 'dia ' + cfg.diaIni, cfg.diaIni, 1, 31, 1, v => salvarConfig({ ...cfg, diaIni: v }))),
-    h('div', { class: 'set' }, h('span', {}, 'Termina no dia'), passo('dfim', 'dia ' + cfg.diaFim, cfg.diaFim, 1, 31, 1, v => salvarConfig({ ...cfg, diaFim: v }))),
+    h('div', { class: 'set' }, h('span', {}, 'Começa no dia'), passo('dini', 'dia de início do período', 'dia ' + cfg.diaIni, cfg.diaIni, 1, 31, 1, v => salvarConfig({ ...cfg, diaIni: v }))),
+    h('div', { class: 'set' }, h('span', {}, 'Termina no dia'), passo('dfim', 'dia de fim do período', 'dia ' + cfg.diaFim, cfg.diaFim, 1, 31, 1, v => salvarConfig({ ...cfg, diaFim: v }))),
     h('span', { class: 'cap' }, `${atual}. Quando chegar o dia ${cfg.diaIni}, o app muda sozinho para o novo período.`)] : [h('span', { class: 'cap' }, atual)];
   const escuro = cfg.tema === 'SISTEMA' ? matchMedia('(prefers-color-scheme: dark)').matches : cfg.tema === 'ESCURO';
 
@@ -588,12 +592,32 @@ function renderPerfil() {
     h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
 
   $('#s-perfil').replaceChildren(h('h1', {}, 'Perfil'),
-    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Escala semanal', 'Horas mínimas por dia ou folga'), escala),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala)),
     h('div', { class: 'card col', style: 'gap:4px' }, titulo('Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
     h('div', { class: 'card col', style: 'gap:12px' }, h('span', { class: 'col' }, titulo('Período dos cards', 'Define os dados da tela inicial')),
       segBtns('Período dos cards', [['ULTIMOS_30', 'Últimos 30 dias'], ['CUSTOM', 'Personalizado']], cfg.periodoModo, v => salvarConfig({ ...cfg, periodoModo: v }), 'per'), ciclo),
-    h('div', { class: 'card col', style: 'gap:12px' }, titulo('Tema'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema')),
+    h('div', { class: 'card col', style: 'gap:12px' }, titulo('Tema'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema'),
+      h('span', { class: 'cap', id: 'pal-t' }, 'Paleta'), paletas(cfg)),
     conta);
+}
+// Cores de cada paleta (principal, secundária, destaque), como em docs/visual.md D27.
+const PALETAS = [['LIMA', 'Lima', ['#161917', '#FFFFFF', '#E4FF4A']], ['MARINHO', 'Marinho', ['#14213D', '#FAF3E3', '#FF6F59']], ['FLORESTA', 'Floresta', ['#1F3D2B', '#EADFC8', '#7C3AED']]];
+/** Grupo de rádio (APG): Tab entra na opção marcada, setas movem e escolhem. */
+function paletas(cfg) {
+  const escolher = v => v !== cfg.paleta && mudar('pal' + v, () => salvarConfig({ ...cfg, paleta: v }));
+  return h('div', { class: 'pals', role: 'radiogroup', 'aria-labelledby': 'pal-t' }, PALETAS.map(([v, nome, cores], i) => h('button', {
+    role: 'radio', 'aria-checked': String(v === cfg.paleta), tabindex: v === cfg.paleta ? '0' : '-1', id: 'pal' + v,
+    on: {
+      click: () => escolher(v),
+      keydown: e => {
+        const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!k) return;
+        e.preventDefault();
+        const nv = PALETAS[(i + k + PALETAS.length) % PALETAS.length][0];
+        document.getElementById('pal' + nv).focus(); escolher(nv);
+      },
+    },
+  }, h('span', { class: 'dots', 'aria-hidden': 'true' }, cores.map(c => h('i', { style: 'background:' + c }))), nome)));
 }
 /** Salva e devolve o foco ao mesmo controle depois do redesenho. */
 async function mudar(id, fn) { await rodar(fn); const e = document.getElementById(id); if (e && !e.disabled) e.focus(); }
@@ -611,7 +635,7 @@ function confirmarExclusao(from, erroConta) {
       $('#l-info').textContent = 'Conta excluída.';
     });
     return [head('Excluir conta?', email), h('p', {}, 'Isso apaga sua conta e todos os seus registros na nuvem. Não dá para desfazer.'), erro,
-      h('div', { class: 'row' }, h('button', { class: 'btn soft', 'data-close': true, on: { click: fecharFolha } }, 'Cancelar'), btn)];
+      h('div', { class: 'acoes' }, h('button', { class: 'btn soft', 'data-close': true, on: { click: fecharFolha } }, 'Cancelar'), btn)];
   }, from);
 }
 
@@ -640,6 +664,8 @@ function marcarErro(erroId, todos, msg, campos = todos) {
     const on = !!msg && campos.includes(c);
     for (const [k, v] of [['aria-invalid', 'true'], ['aria-describedby', erroId]]) on ? $(c).setAttribute(k, v) : $(c).removeAttribute(k);
   }
+  const primeiro = msg && todos.find(c => campos.includes(c));
+  if (primeiro) $(primeiro).focus();
 }
 const erroLogin = (msg, campos) => marcarErro('l-erro', ['#l-email', '#l-senha'], msg, campos);
 const erroCad = (msg, campos) => marcarErro('c-erro', ['#c-email', '#c-senha', '#c-senha2'], msg, campos);
@@ -726,7 +752,7 @@ function saiu() {
   fecharFolha();
   uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
   ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
-  delete document.documentElement.dataset.theme;
+  visualSalvo();
   $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
   tela('login');
 }

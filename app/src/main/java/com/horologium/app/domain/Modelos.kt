@@ -9,7 +9,8 @@ enum class TipoViolacao { ALMOCO_ACIMA, ALMOCO_ABAIXO, EXTRA_ACIMA }
 data class ConfigViolacao(val tipo: TipoViolacao, val limiteMin: Int, val ativa: Boolean = true)
 enum class PeriodoModo { ULTIMOS_30, CUSTOM }
 enum class Tema { SISTEMA, CLARO, ESCURO }
-data class ConfigApp(val periodoModo: PeriodoModo = PeriodoModo.ULTIMOS_30, val diaIni: Int = 21, val diaFim: Int = 20, val tema: Tema = Tema.SISTEMA)
+enum class Paleta { LIMA, MARINHO, FLORESTA }
+data class ConfigApp(val periodoModo: PeriodoModo = PeriodoModo.ULTIMOS_30, val diaIni: Int = 21, val diaFim: Int = 20, val tema: Tema = Tema.SISTEMA, val paleta: Paleta = Paleta.LIMA)
 enum class TipoAviso { ALMOCO_ACIMA, ALMOCO_ABAIXO, EXTRA_ACIMA, HORA_FALTA, SEM_FINALIZAR }
 data class AvisoLido(val tipo: TipoAviso, val dataJornada: LocalDate)
 data class Dados(val escala: List<EscalaDia>, val batidas: List<Batida>, val abonos: List<Abono>,

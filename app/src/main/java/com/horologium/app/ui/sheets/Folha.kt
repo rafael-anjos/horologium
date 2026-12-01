@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -40,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.traco
@@ -110,12 +113,14 @@ internal fun Botao(texto: String, icone: ImageVector?, modifier: Modifier = Modi
     Row(
         modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(25.dp)).background(if (suave) c.soft else c.pri)
             .then(if (habilitado) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) { disabled(); role = Role.Button })
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icone?.let { Icon(it, null, tint = fg, modifier = Modifier.size(20.dp)) }
-        Text(texto, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        // Em 360dp "Lançar batida" não cabia e a quebra escondia "batida": sem quebra, encolhe até 12sp.
+        BasicText(texto, style = MaterialTheme.typography.labelLarge.copy(color = fg), maxLines = 1, softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
     }
 }
 

@@ -1,5 +1,11 @@
 package com.horologium.app.ui
 
+import android.provider.Settings
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,12 +23,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -81,3 +91,17 @@ internal fun BotaoIcone(icone: ImageVector, desc: String, habilitado: Boolean = 
         contentAlignment = Alignment.Center,
     ) { Icon(icone, null, tint = if (habilitado) c.ink else c.muted.copy(alpha = .5f), modifier = Modifier.size(20.dp)) }
 }
+
+/** D30: escala de animação do sistema em 0 = nada se mexe. As APIs animate* já respeitam; as infinitas checam aqui. */
+// shortcut: lida uma vez por composição da tela, mudar a escala com o app aberto só vale ao reabrir a tela; observar Settings via ContentObserver se incomodar.
+@Composable
+internal fun movimentoLigado(): Boolean {
+    val cr = LocalContext.current.contentResolver
+    return remember(cr) { Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
+}
+
+/** Fase 0→1 em loop linear de [ms]; parada em 0 sem movimento. Ler só em draw/graphicsLayer para não recompor a cada quadro. */
+@Composable
+internal fun faseInfinita(ms: Int): State<Float> =
+    if (movimentoLigado()) rememberInfiniteTransition("fase").animateFloat(0f, 1f, infiniteRepeatable(tween(ms, easing = LinearEasing)), "fase")
+    else remember { mutableFloatStateOf(0f) }

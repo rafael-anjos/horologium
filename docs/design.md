@@ -69,5 +69,5 @@ Inbox: três tipos de aviso — violação, hora falta na última jornada encerr
 - Detalhe do dia: componente único (aberto por pílula, aviso ou histórico). Permite abono, corrigir batida e lançar batida. Toda alteração recebe "editada"; ordem impossível de batidas é rejeitada (ex.: retorno antes da saída).
 - Avisos: não lidos primeiro. Tocar leva ao dia e marca como lido.
 - Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe.
-- Perfil: escala, violações, período dos cards e tema (claro/escuro).
-6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões pretos, tipografia em dois níveis (rótulo pequeno cinza, número grande). Cor só para status (verde, vermelho, azul). Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque.
+- Perfil: escala, violações, período dos cards, tema (claro/escuro) e paleta.
+6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões pretos, tipografia em dois níveis (rótulo pequeno cinza, número grande). Cor só para status (verde, vermelho, azul). Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque. Fonte Manrope, três paletas (Lima, Marinho, Floresta) com claro e escuro e as animações: ver [visual.md](visual.md) (D26–D30).

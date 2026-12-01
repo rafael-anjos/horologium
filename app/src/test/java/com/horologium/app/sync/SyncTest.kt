@@ -76,7 +76,7 @@ class SyncTest {
     @Test fun enviaEmOrdemComUserIdEEsvaziaFila() = runTest {
         val b = repo.baterPonto(INICIO, dia.atTime(8, 0))
         repo.abonar(dia.minusDays(1), "médico")
-        repo.salvarConfig(ConfigApp(tema = Tema.ESCURO))
+        repo.salvarConfig(ConfigApp(tema = Tema.ESCURO, paleta = Paleta.MARINHO))
         repo.marcarLidos(listOf(AvisoLido(TipoAviso.HORA_FALTA, dia)))
         val f = Fake()
         assertTrue(processarFila(dao, f, uid))
@@ -85,6 +85,7 @@ class SyncTest {
         assertTrue(f.linhas.all { it["user_id"]!!.jsonPrimitive.content == uid })
         assertEquals(b.id, f.linhas[0]["id"]!!.jsonPrimitive.content)
         assertEquals("ESCURO", f.linhas[2]["tema"]!!.jsonPrimitive.content)
+        assertEquals("MARINHO", f.linhas[2]["paleta"]!!.jsonPrimitive.content)
         assertNull(f.linhas[2]["id"]) // id=1 local não sobe
         assertTrue(dao.fila().isEmpty())
     }
@@ -133,7 +134,7 @@ class SyncTest {
             "aviso_lido" to listOf(buildJsonObject { put("user_id", uid); put("tipo", "SEM_FINALIZAR"); put("data_jornada", dia.toString()) }),
             "escala_dia" to listOf(buildJsonObject { put("user_id", uid); put("dia_semana", 1); put("minutos_min", 420); put("folga", false) }),
             "config_violacao" to listOf(buildJsonObject { put("user_id", uid); put("tipo", "EXTRA_ACIMA"); put("limite_min", 30); put("ativa", false) }),
-            "config_app" to listOf(buildJsonObject { put("user_id", uid); put("periodo_modo", "CUSTOM"); put("dia_ini", 1); put("dia_fim", 31); put("tema", "CLARO") }),
+            "config_app" to listOf(buildJsonObject { put("user_id", uid); put("periodo_modo", "CUSTOM"); put("dia_ini", 1); put("dia_fim", 31); put("tema", "CLARO"); put("paleta", "FLORESTA") }),
         )
         restaurar(db, Fake(nuvem = nuvem), uid)
         val d = repo.dados.first()
@@ -143,12 +144,25 @@ class SyncTest {
         assertEquals(setOf(AvisoLido(TipoAviso.SEM_FINALIZAR, dia)), d.lidos)
         assertEquals(420, d.escala.first { it.diaSemana == DayOfWeek.MONDAY }.minutosMin)
         assertEquals(ConfigViolacao(TipoViolacao.EXTRA_ACIMA, 30, false), d.violacoes.first { it.tipo == TipoViolacao.EXTRA_ACIMA })
-        assertEquals(ConfigApp(PeriodoModo.CUSTOM, 1, 31, Tema.CLARO), d.config)
+        assertEquals(ConfigApp(PeriodoModo.CUSTOM, 1, 31, Tema.CLARO, Paleta.FLORESTA), d.config)
         // 2 batidas + 2 abonos + 1 lido + 7 escala + 3 violações + 1 config
         assertEquals(16, dao.fila().size)
         val f = Fake()
         assertTrue(processarFila(dao, f, uid))
         assertEquals(16, f.chamadas.size)
+    }
+
+    @Test fun paletaAusenteNulaOuDesconhecidaNaNuvemViraLima() = runTest {
+        for (valor in listOf(null, JsonNull, JsonPrimitive("ROSA"))) {
+            repo.salvarConfig(ConfigApp(paleta = Paleta.FLORESTA))
+            assertTrue(processarFila(dao, Fake(), uid))
+            val linha = buildJsonObject {
+                put("user_id", uid); put("periodo_modo", "ULTIMOS_30"); put("dia_ini", 21); put("dia_fim", 20); put("tema", "CLARO")
+                if (valor != null) put("paleta", valor)
+            }
+            puxar(db, Fake(nuvem = mapOf("config_app" to listOf(linha))), uid)
+            assertEquals("valor $valor", Paleta.LIMA, repo.dados.first().config.paleta)
+        }
     }
 
     private fun escala(dia: Int, min: Int) = buildJsonObject { put("user_id", uid); put("dia_semana", dia); put("minutos_min", min); put("folga", false) }

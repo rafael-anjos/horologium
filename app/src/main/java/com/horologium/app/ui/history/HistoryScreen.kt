@@ -48,7 +48,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +63,7 @@ import com.horologium.app.ui.hhmm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.nomeDia
 import com.horologium.app.ui.sg
-import com.horologium.app.ui.theme.Clash
+import com.horologium.app.ui.theme.Display
 import com.horologium.app.ui.theme.Horologium
 import java.time.LocalDate
 import java.time.YearMonth
@@ -83,7 +82,7 @@ private val IcChl = traco("chl", "M15 6l-6 6 6 6")
 private enum class Busca(val rotulo: String) { DIA("Dia"), MES("Mês"), ANO("Ano"), PERIODO("Período") }
 private enum class Filtro(val rotulo: String) { TODOS("Todos"), EXTRAS("Extras"), FALTAS("Faltas") }
 
-private val fd20 = TextStyle(fontFamily = Clash, fontSize = 20.sp, lineHeight = 22.sp)
+private val fd20 = Display.copy(fontSize = 20.sp, lineHeight = 22.sp)
 private val DDMMAAAA = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private const val DIA_MS = 86_400_000L
 
@@ -137,7 +136,7 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(if (resumo.diasTrabalhados == 1) "1 dia trabalhado" else "${resumo.diasTrabalhados} dias trabalhados", c.muted)
                     Chip("${sg(resumo.saldoMin)} de saldo", if (resumo.saldoMin > 0) c.okT else if (resumo.saldoMin < 0) c.badT else c.muted)
-                    Chip(if (resumo.violacoes == 1) "1 violação" else "${resumo.violacoes} violações", c.warnT)
+                    Chip(if (resumo.violacoes == 1) "1 violação" else "${resumo.violacoes} violações", if (resumo.violacoes > 0) c.warnT else c.muted)
                 }
             }
             Spacer(Modifier.height(16.dp))

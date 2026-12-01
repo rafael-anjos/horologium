@@ -19,7 +19,7 @@ const violacoes = [
   { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
   { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
 ]
-const configApp = { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA' }
+const configApp = { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA' }
 
 let seq = 0
 const b = (dia, tipo, hhmm) => ({ id: `b${seq++}`, dataJornada: dia, tipo, horario: `${dia}T${hhmm}:00`, editada: false })
@@ -404,13 +404,13 @@ test('montarDados_converteSnakeCaseDeTodasAsTabelas', () => {
     abono: [{ user_id: 'u', data: ter, motivo: 'médico' }],
     config_violacao: [{ user_id: 'u', tipo: 'EXTRA_ACIMA', limite_min: 30, ativa: false }],
     aviso_lido: [{ user_id: 'u', tipo: 'HORA_FALTA', data_jornada: ter }],
-    config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO' }],
+    config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO', paleta: 'FLORESTA' }],
   })
   assert.deepEqual(d.batidas, [{ id: 'x', dataJornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }])
   assert.deepEqual(d.abonos, [{ data: ter, motivo: 'médico' }])
   assert.deepEqual(d.violacoes, [...violacoes.slice(0, 2), { tipo: 'EXTRA_ACIMA', limiteMin: 30, ativa: false }])
   assert.deepEqual(d.lidos, new Set([`HORA_FALTA|${ter}`]))
-  assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO' })
+  assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO', paleta: 'FLORESTA' })
 })
 
 test('montarDados_horarioSemSegundosOuComFracao_normalizaPara19', () => {

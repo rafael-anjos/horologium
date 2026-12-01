@@ -1,12 +1,23 @@
 package com.horologium.app.ui.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +43,7 @@ import com.horologium.app.domain.ConfigApp
 import com.horologium.app.domain.ConfigViolacao
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.EscalaDia
+import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.PeriodoModo
 import com.horologium.app.domain.Tema
 import com.horologium.app.domain.TipoViolacao
@@ -44,6 +56,8 @@ import com.horologium.app.ui.Segmentado
 import com.horologium.app.ui.card
 import com.horologium.app.ui.nomeDia
 import com.horologium.app.ui.theme.Horologium
+import com.horologium.app.ui.theme.amostra
+import com.horologium.app.ui.CardShape
 import java.time.LocalDate
 import com.horologium.app.ui.IcMinus
 import com.horologium.app.ui.IcPlus
@@ -54,6 +68,8 @@ private val ROTULO_VIOLACAO = mapOf(
     TipoViolacao.ALMOCO_ABAIXO to "Almoço abaixo de",
     TipoViolacao.EXTRA_ACIMA to "Extra por jornada acima de",
 )
+
+private val NOME_PALETA = mapOf(Paleta.LIMA to "Lima", Paleta.MARINHO to "Marinho", Paleta.FLORESTA to "Floresta")
 
 private fun curta(d: LocalDate) = "${d.dayOfMonth} ${MESES_CURTOS[d.monthValue - 1]}"
 
@@ -75,15 +91,19 @@ fun ProfileScreen(
         Text("Perfil", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
 
         Card("Escala semanal", "Horas mínimas por dia ou folga") {
+            // Um rótulo só para a coluna do switch: repetido em cada linha, não cabia em 320dp.
+            Text("Folga", Modifier.align(Alignment.End).width(52.dp), style = MaterialTheme.typography.bodySmall, color = c.muted, textAlign = TextAlign.Center)
             d.escala.sortedBy { it.diaSemana }.forEach { e ->
                 val nome = nomeDia(e.diaSemana).substringBefore("-")
                 Linha {
-                    Text(nome, Modifier.width(72.dp), style = MaterialTheme.typography.bodyMedium)
-                    // folga=true mantém minutosMin: desligar a folga devolve a meta anterior.
-                    if (e.folga) Chip("Folga", c.muted)
-                    else Passo(fm(e.minutosMin), e.minutosMin, 0..1440, 30) { salvarEscala(e.copy(minutosMin = it)) }
-                    Spacer(Modifier.weight(1f))
-                    Text("Folga", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    // Colunas fixas: o nome encolhe (até 10sp) em vez de empurrar o switch para fora do card.
+                    BasicText(nome, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = c.ink), maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp))
+                    Box(Modifier.width(152.dp), contentAlignment = Alignment.Center) {
+                        // folga=true mantém minutosMin: desligar a folga devolve a meta anterior.
+                        if (e.folga) Chip("Folga", c.muted)
+                        else Passo(nome, fm(e.minutosMin), e.minutosMin, 0..1440, 30) { salvarEscala(e.copy(minutosMin = it)) }
+                    }
                     Switch(
                         e.folga, { salvarEscala(e.copy(folga = it)) },
                         Modifier.semantics { contentDescription = "Folga na $nome" },
@@ -97,7 +117,7 @@ fun ProfileScreen(
             d.violacoes.sortedBy { it.tipo }.forEach { v ->
                 Linha {
                     Text(ROTULO_VIOLACAO.getValue(v.tipo), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Passo(fm(v.limiteMin), v.limiteMin, 0..1440, 15) { salvarViolacao(v.copy(limiteMin = it)) } // ativa fica como está (D12)
+                    Passo(ROTULO_VIOLACAO.getValue(v.tipo), fm(v.limiteMin), v.limiteMin, 0..1440, 15) { salvarViolacao(v.copy(limiteMin = it)) } // ativa fica como está (D12)
                 }
             }
         }
@@ -111,11 +131,11 @@ fun ProfileScreen(
             if (cfg.periodoModo == PeriodoModo.CUSTOM) {
                 Linha {
                     Text("Começa no dia", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Passo("dia ${cfg.diaIni}", cfg.diaIni, 1..31, 1) { salvarConfig(cfg.copy(diaIni = it)) }
+                    Passo("Começa no dia", "dia ${cfg.diaIni}", cfg.diaIni, 1..31, 1) { salvarConfig(cfg.copy(diaIni = it)) }
                 }
                 Linha {
                     Text("Termina no dia", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Passo("dia ${cfg.diaFim}", cfg.diaFim, 1..31, 1) { salvarConfig(cfg.copy(diaFim = it)) }
+                    Passo("Termina no dia", "dia ${cfg.diaFim}", cfg.diaFim, 1..31, 1) { salvarConfig(cfg.copy(diaFim = it)) }
                 }
                 Text("$atual. Quando chegar o dia ${cfg.diaIni}, o app muda sozinho para o novo período.",
                     style = MaterialTheme.typography.bodySmall, color = c.muted)
@@ -126,6 +146,24 @@ fun ProfileScreen(
             val escuro = if (cfg.tema == Tema.SISTEMA) isSystemInDarkTheme() else cfg.tema == Tema.ESCURO
             Segmentado("Tema", listOf(Tema.CLARO to "Claro", Tema.ESCURO to "Escuro"), if (escuro) Tema.ESCURO else Tema.CLARO) {
                 salvarConfig(cfg.copy(tema = it))
+            }
+            Text("Paleta", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Row(Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = "Paleta" }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Paleta.entries.forEach { p ->
+                    val sel = p == cfg.paleta
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clip(CardShape)
+                            .border(if (sel) 2.dp else 1.dp, if (sel) c.pri else c.div, CardShape)
+                            .selectable(sel, role = Role.RadioButton) { salvarConfig(cfg.copy(paleta = p)) }
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            p.amostra.forEach { Box(Modifier.size(16.dp).clip(CircleShape).background(it).border(1.5.dp, c.muted, CircleShape)) }
+                        }
+                        Text(NOME_PALETA.getValue(p), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    }
+                }
             }
         }
 
@@ -153,13 +191,13 @@ private fun Linha(conteudo: @Composable RowScope.() -> Unit) = Row(
     content = conteudo,
 )
 
-/** `.step`: ±[passo] dentro de [faixa]; o valor é anunciado ao mudar. */
+/** `.step`: ±[passo] dentro de [faixa]; o valor é anunciado ao mudar. [nome] distingue os botões no TalkBack ("Aumentar Segunda"). */
 @Composable
-private fun Passo(texto: String, valor: Int, faixa: IntRange, passo: Int, onValor: (Int) -> Unit) {
+private fun Passo(nome: String, texto: String, valor: Int, faixa: IntRange, passo: Int, onValor: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        BotaoIcone(IcMinus, "Diminuir", valor > faixa.first) { onValor((valor - passo).coerceIn(faixa)) }
-        Text(texto, Modifier.width(52.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        BotaoIcone(IcMinus, "Diminuir $nome", valor > faixa.first) { onValor((valor - passo).coerceIn(faixa)) }
+        Text(texto, Modifier.width(48.dp).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        BotaoIcone(IcPlus, "Aumentar", valor < faixa.last) { onValor((valor + passo).coerceIn(faixa)) }
+        BotaoIcone(IcPlus, "Aumentar $nome", valor < faixa.last) { onValor((valor + passo).coerceIn(faixa)) }
     }
 }

@@ -90,7 +90,8 @@ private suspend fun linhaLocal(dao: HorologiumDao, tabela: String, chave: String
         mapOf("tipo" to it.tipo.name, "data_jornada" to it.dataJornada.toString())
     }
     "config_app" -> dao.configApp()?.let { // local id=1 vira a linha do user_id
-        mapOf("periodo_modo" to it.periodoModo.name, "dia_ini" to it.diaIni, "dia_fim" to it.diaFim, "tema" to it.tema.name)
+        mapOf("periodo_modo" to it.periodoModo.name, "dia_ini" to it.diaIni, "dia_fim" to it.diaFim, "tema" to it.tema.name,
+            "paleta" to it.paleta.name)
     }
     else -> error("Tabela desconhecida: $tabela")
 }?.mapValues { (_, v) ->
@@ -171,7 +172,9 @@ private suspend fun mesclar(db: AppDatabase, remoto: Remoto, userId: String, pux
             dao.upsert(ConfigViolacaoE(TipoViolacao.valueOf(it.s("tipo")), it.i("limite_min"), it.b("ativa")))
         }
         nuvem.getValue("config_app").firstOrNull()?.takeIf { livre("config_app", "1") }?.let {
-            dao.upsert(ConfigAppE(1, PeriodoModo.valueOf(it.s("periodo_modo")), it.i("dia_ini"), it.i("dia_fim"), Tema.valueOf(it.s("tema"))))
+            dao.upsert(ConfigAppE(1, PeriodoModo.valueOf(it.s("periodo_modo")), it.i("dia_ini"), it.i("dia_fim"), Tema.valueOf(it.s("tema")),
+                // Nuvem sem a 0003 ou valor de versão futura: cai na Lima em vez de quebrar o sync.
+                Paleta.entries.find { p -> p.name == it["paleta"]?.jsonPrimitive?.contentOrNull } ?: Paleta.LIMA))
         }
         if (!puxando) dao.enfileirarTudo()
     }

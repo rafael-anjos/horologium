@@ -38,7 +38,7 @@ Supabase: projeto `horologium-sp` (`nrtrqjkijdvcackeetto`), região **sa-east-1 
 2. **[bloqueia] Política de privacidade.** Precisa estar numa URL pública e dizer quais dados são coletados (e-mail e registros de ponto), onde ficam (Supabase) e como pedir a exclusão.
 3. **[bloqueia] Ícone do app.** Criar um adaptive icon em `res/mipmap-*`, com foreground e background. Hoje o lint avisa que ele não existe.
 4. **[feito] targetSdk.** compileSdk/targetSdk = 36, Robolectric 4.16 (único upgrade necessário; AGP 8.10.1 aceita o 36). Sem `screenOrientation`/`resizeableActivity` no manifest, app já edge-to-edge (`enableEdgeToEdge`), BackHandler de login/sheets cobertos por testes. `clean testDebugUnitTest assembleDebug lintDebug` verde (107 testes); lint só aponta versões novas de libs. Texto original: A Play exige que apps novos usem o targetSdk do Android mais recente, no prazo que ela define. Conferir na Play Console a exigência vigente. Se for 36, instalar `platforms;android-36` e subir compileSdk/targetSdk para 36. Isso libera também libs AndroidX mais novas (hoje estão travadas para o 35, ver D7). Depois, rodar a suíte e revisar edge-to-edge e back predictivo.
-5. **[bloqueia] Licença das fontes.** Confirmar que a licença da Fontshare (ITF FFL) permite embutir Cabinet Grotesk e Clash Display num app distribuído. Se não permitir, trocar por uma fonte do sistema, o que mexe só em `ui/theme/Type.kt` e `res/font/`.
+5. **[feito] Licença das fontes.** Cabinet Grotesk e Clash Display trocadas pela Manrope (SIL OFL 1.1, livre para embutir em app e web; ver `docs/visual.md`, D26).
 6. Adicionar `dataExtractionRules` no manifest, excluindo tudo. Isso combina com `allowBackup=false` e tira o aviso do lint.
 
 ## Fase 3: Build de release
@@ -82,4 +82,3 @@ Supabase: projeto `horologium-sp` (`nrtrqjkijdvcackeetto`), região **sa-east-1 
 ## Decisões que são suas
 - Nome final e conta de desenvolvedor: pessoal ou organização. Conta de organização não tem a exigência do teste fechado.
 - Provedor de SMTP e domínio para a política de privacidade e a página de exclusão.
-- Se as fontes ficam ou se trocamos por uma alternativa livre.

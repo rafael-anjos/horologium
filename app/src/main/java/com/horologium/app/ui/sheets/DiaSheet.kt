@@ -1,6 +1,8 @@
 package com.horologium.app.ui.sheets
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -143,7 +147,11 @@ fun DiaSheet(
                 color = c.muted, modifier = Modifier.padding(vertical = 12.dp),
             )
             bs.forEachIndexed { k, b ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val editando = (edicao as? Edicao.Corrigir)?.b?.id == b.id
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp)).background(if (editando) c.soft else Color.Transparent),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     IconeCirculo(iconeBatida(b.tipo), c.ink)
                     Column(Modifier.weight(1f)) {
                         Text(nomeBatida(b.tipo))
@@ -153,8 +161,8 @@ fun DiaSheet(
                         }
                     }
                     Text(hhmm(b.horario))
-                    IconButton({ erro = null; edicao = Edicao.Corrigir(b) }, Modifier.size(48.dp)) {
-                        Icon(IcPen, "Corrigir batida", tint = c.muted, modifier = Modifier.size(20.dp))
+                    IconButton({ erro = null; abonando = false; edicao = Edicao.Corrigir(b) }, Modifier.size(48.dp)) {
+                        Icon(IcPen, "Corrigir ${nomeBatida(b.tipo)}, ${hhmm(b.horario)}", tint = c.muted, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -164,9 +172,9 @@ fun DiaSheet(
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Botao("Lançar batida", IcPlus, Modifier.weight(1f), habilitado = proximas.isNotEmpty()) { erro = null; edicao = Edicao.Lancar }
+            Botao("Lançar batida", IcPlus, Modifier.weight(1f), habilitado = proximas.isNotEmpty()) { erro = null; abonando = false; edicao = Edicao.Lancar }
             if (abono != null) Botao("Remover abono", IcCal, Modifier.weight(1f), suave = true) { removerAbono(data) }
-            else Botao("Abono", IcCal, Modifier.weight(1f), suave = true) { abonando = !abonando }
+            else Botao("Abono", IcCal, Modifier.weight(1f), suave = true) { erro = null; edicao = null; abonando = !abonando }
         }
         if (abonando && abono == null) {
             OutlinedTextField(
@@ -181,7 +189,7 @@ fun DiaSheet(
     }
 
     when (val e = edicao) {
-        is Edicao.Corrigir -> HorarioDialog("Corrigir batida", e.b.horario.toLocalTime(), emptyList(), { edicao = null }) { _, hora ->
+        is Edicao.Corrigir -> HorarioDialog("Corrigir ${nomeBatida(e.b.tipo)}", e.b.horario.toLocalTime(), emptyList(), { edicao = null }) { _, hora ->
             edicao = null
             erro = corrigir(bs, e.b, e.b.horario.toLocalDate().atTime(hora), LocalDateTime.now(), corrigirBatida)
         }

@@ -4,6 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -175,5 +180,24 @@ class LoginScreenTest {
         rule.onNodeWithText("Entrar").performClick()
         rule.onNodeWithText("Não foi possível entrar", substring = true).assertExists()
         rule.onNodeWithText("Tentar de novo").assertDoesNotExist()
+    }
+
+    private val comErro = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+
+    /** Erro de validação marca o campo inválido e leva o foco ao primeiro deles. */
+    @Test fun validacaoMarcaEFocaOCampoInvalido() {
+        abrir()
+        rule.onNodeWithText("Entrar").performClick()
+        rule.onNodeWithText("E-mail").assert(comErro).assertIsFocused()
+        rule.onNodeWithText("Senha").assert(!comErro)
+
+        rule.onNodeWithText("E-mail").performTextInput("a@b.com")
+        rule.onNodeWithText("E-mail").assert(!comErro)
+        rule.onNodeWithText("Criar conta").performScrollTo().performClick()
+        rule.onNodeWithText("Senha (mínimo 6 caracteres)").performTextInput("123456")
+        rule.onNodeWithText("Confirmar senha").performTextInput("654321")
+        rule.onNodeWithText("Cadastrar").performScrollTo().performClick()
+        rule.onNodeWithText("Confirmar senha").assert(comErro).assertIsFocused()
+        rule.onNodeWithText("Senha (mínimo 6 caracteres)").assert(!comErro).assertIsNotFocused()
     }
 }

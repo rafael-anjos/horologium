@@ -14,6 +14,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
@@ -33,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
 
 // Toque injetado não chega à janela do ModalBottomSheet no Robolectric; a ação semântica chama o mesmo onClick.
@@ -69,7 +73,7 @@ class DiaSheetTest {
     @Test fun corrigirFimParaAntesDoInicioMostraErroSemAlterar() {
         abrir()
         val antes = batidas()
-        rule.onAllNodesWithContentDescription("Corrigir batida")[1].toque() // FIM 17:00
+        rule.onNodeWithContentDescription("Corrigir Fim do expediente, 17:00").toque()
         rule.onNodeWithContentDescription("7 hours").toque() // mostrador do TimePicker (locale fixo em en-US no @Config): 07:00, antes do INICIO 08:00
         rule.onNodeWithText("Salvar").toque()
 
@@ -114,5 +118,45 @@ class DiaSheetTest {
         rule.waitUntil(5_000) { runBlocking { repo.dados.first().abonos } == listOf(Abono(dia, "   Atestado".trim())) }
         rule.onNodeWithText("Remover abono").assertExists()
         rule.onNodeWithText("Motivo: Atestado").assertExists()
+    }
+
+    /** Correção e abono não ficam abertos juntos; abrir um limpa o erro do outro. O diálogo diz qual batida corrige. */
+    @Test fun corrigirEAbonoSeExcluemELimpamOErro() {
+        abrir()
+        rule.onNodeWithText("Abono").toque()
+        rule.onNodeWithText("Motivo do abono").assertExists()
+        rule.onNodeWithContentDescription("Corrigir Fim do expediente, 17:00").toque()
+        rule.onNodeWithText("Motivo do abono").assertDoesNotExist()
+        rule.onNodeWithText("Corrigir Fim do expediente").assertExists()
+        rule.onNodeWithContentDescription("7 hours").toque()
+        rule.onNodeWithText("Salvar").toque()
+        rule.onNodeWithText(ERRO_ORDEM).assertExists()
+
+        rule.onNodeWithText("Abono").toque()
+        rule.onNodeWithText(ERRO_ORDEM).assertDoesNotExist()
+        rule.onNodeWithText("Motivo do abono").assertExists()
+        rule.onNodeWithContentDescription("Corrigir Início do expediente, 08:00").toque()
+        rule.onNodeWithText("Motivo do abono").assertDoesNotExist()
+        rule.onNodeWithText("Abono").toque() // com o diálogo aberto, o abono fecha a correção
+        rule.onNodeWithText("Corrigir Início do expediente").assertDoesNotExist()
+    }
+
+    /** Cada lápis tem nome próprio no TalkBack. */
+    @Test fun lapisTemDescricaoUnica() {
+        abrir()
+        rule.onNodeWithContentDescription("Corrigir Início do expediente, 08:00").assertExists()
+        rule.onNodeWithContentDescription("Corrigir Fim do expediente, 17:00").assertExists()
+        rule.onAllNodesWithContentDescription("Corrigir batida").assertCountEquals(0)
+    }
+
+    @Config(qualifiers = "en-rUS-w360dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // medida real do texto; no modo legado cada letra vale 1px
+    @Test fun botoesNaoCortamOTextoEm360dp() {
+        abrir()
+        for (t in listOf("Lançar batida", "Abono")) {
+            val layout = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(t, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertEquals(t, false, layout.single().hasVisualOverflow)
+        }
     }
 }

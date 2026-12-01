@@ -10,7 +10,8 @@ import com.horologium.app.sync.observarFila
 import kotlinx.coroutines.MainScope
 
 class HorologiumApplication : Application() {
-    val db by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "horologium.db").addCallback(AppDatabase.seed).build() }
+    val db by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "horologium.db").addCallback(AppDatabase.seed)
+        .addMigrations(AppDatabase.MIGRACAO_1_2).build() }
     val prefsSync by lazy { getSharedPreferences("sync", MODE_PRIVATE) }
     val repo by lazy { HorologiumRepository(db) }
 

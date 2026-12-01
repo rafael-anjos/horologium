@@ -41,6 +41,7 @@ data class ConfigAppE(
     @ColumnInfo(name = "dia_ini") val diaIni: Int,
     @ColumnInfo(name = "dia_fim") val diaFim: Int,
     val tema: Tema,
+    val paleta: Paleta,
 )
 
 enum class OpSync { UPSERT, DELETE }
@@ -60,5 +61,5 @@ fun EscalaDia.toEntity() = EscalaDiaE(diaSemana.value, minutosMin, folga)
 fun BatidaE.toDomain() = Batida(id, dataJornada, tipo, horario, editada)
 fun Batida.toEntity() = BatidaE(id, dataJornada, tipo, horario, editada)
 fun ConfigViolacaoE.toDomain() = ConfigViolacao(tipo, limiteMin, ativa)
-fun ConfigAppE.toDomain() = ConfigApp(periodoModo, diaIni, diaFim, tema)
-fun ConfigApp.toEntity() = ConfigAppE(periodoModo = periodoModo, diaIni = diaIni, diaFim = diaFim, tema = tema)
+fun ConfigAppE.toDomain() = ConfigApp(periodoModo, diaIni, diaFim, tema, paleta)
+fun ConfigApp.toEntity() = ConfigAppE(periodoModo = periodoModo, diaIni = diaIni, diaFim = diaFim, tema = tema, paleta = paleta)

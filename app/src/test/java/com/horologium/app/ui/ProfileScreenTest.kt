@@ -8,12 +8,22 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.Dados
+import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.flow.first
@@ -26,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.DayOfWeek
 
 @RunWith(RobolectricTestRunner::class)
@@ -47,15 +58,15 @@ class ProfileScreenTest {
         // Igual à MainActivity: o tema vem da config gravada.
         rule.setContent {
             val d by vm.dados.collectAsState()
-            HorologiumApp(vm, d?.config?.tema ?: Tema.SISTEMA)
+            HorologiumApp(vm, d?.config?.tema ?: Tema.SISTEMA, d?.config?.paleta ?: Paleta.LIMA)
         }
         rule.onNodeWithContentDescription("Perfil").performClick()
-        ate { rule.onAllNodesWithContentDescription("Aumentar").fetchSemanticsNodes().isNotEmpty() }
+        ate { rule.onAllNodesWithContentDescription("Aumentar", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
     fun maisNaSegundaPersiste510() {
-        rule.onAllNodesWithContentDescription("Aumentar")[0].performClick() // primeira linha da escala = segunda
+        rule.onNodeWithContentDescription("Aumentar Segunda").performClick()
         ate { segunda().minutosMin == 510 }
     }
 
@@ -77,5 +88,41 @@ class ProfileScreenTest {
         rule.onNodeWithText("Escuro").performScrollTo().performClick()
         ate { dados().config.tema == Tema.ESCURO }
         ate { !barrasClaras() } // o tema aplicado segue a config gravada
+    }
+
+    @Test
+    fun paletaPersisteEFicaSelecionada() {
+        rule.onNodeWithText("Lima").performScrollTo().assertIsSelected()
+        rule.onNodeWithText("Marinho").performScrollTo().performClick()
+        ate { dados().config.paleta == Paleta.MARINHO }
+        rule.onNodeWithText("Marinho").assertIsSelected()
+        rule.onNodeWithText("Lima").assertIsNotSelected()
+    }
+
+    /** Os +/− dizem o que mudam ("Aumentar Segunda"), um nome por botão. */
+    @Test
+    fun maisEMenosTemDescricaoUnica() {
+        listOf("Segunda", "Sábado", "Almoço acima de", "Extra por jornada acima de").forEach {
+            rule.onNodeWithContentDescription("Aumentar $it").assertExists()
+            rule.onNodeWithContentDescription("Diminuir $it").assertExists()
+        }
+    }
+
+    /** Em 320dp as 7 linhas da escala cabem no card, com as colunas alinhadas e o nome sem corte. */
+    @Config(qualifiers = "w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // medida real do texto; no modo legado cada letra vale 1px
+    @Test
+    fun escalaCabeEm320dpComColunasAlinhadas() {
+        val dias = listOf("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+        val limite = rule.onRoot().getBoundsInRoot().right - 13.dp - 16.dp // padding da tela + do card
+        val switches = dias.map { rule.onNodeWithContentDescription("Folga na $it").performScrollTo().getBoundsInRoot() }
+        switches.forEach { assertTrue("switch passa da borda: ${it.right} > $limite", it.right <= limite + 0.5.dp) }
+        assertEquals(1, switches.map { it.left }.toSet().size)
+        assertEquals(1, dias.dropLast(1).map { rule.onNodeWithContentDescription("Diminuir $it").getBoundsInRoot().left }.toSet().size) // domingo é folga
+        dias.forEach { d ->
+            val layout = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(d).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertEquals(d, false, layout.single().hasVisualOverflow)
+        }
     }
 }

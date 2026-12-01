@@ -56,6 +56,10 @@ class HomeScreenTest {
         espera(hasText("Iniciar expediente"))
         rule.onNodeWithText("Iniciar expediente").performClick()
         espera(hasText("Intervalo"))
+        // D28: checkpoint pendente só com o círculo (e a descrição para o TalkBack); sem barra de meta.
+        rule.onNodeWithText("--:--").assertDoesNotExist()
+        rule.onNode(hasContentDescription("Próxima batida ainda não registrada")).assertExists()
+        rule.onNodeWithText("meta", substring = true).assertDoesNotExist()
         passaUmSegundo()
         rule.onNodeWithText("Finalizar").performClick()
         espera(hasText("Jornada encerrada"))

@@ -1,5 +1,8 @@
 package com.horologium.app.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +36,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -44,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,16 +62,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +82,7 @@ import com.horologium.app.ui.hhmm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.nomeDia
 import com.horologium.app.ui.sg
-import com.horologium.app.ui.theme.Clash
+import com.horologium.app.ui.theme.Display
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.theme.HorologiumColors
 import kotlinx.coroutines.delay
@@ -87,6 +90,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import com.horologium.app.ui.card
+import com.horologium.app.ui.faseInfinita
 import com.horologium.app.ui.CardShape
 import com.horologium.app.ui.Chip
 import com.horologium.app.ui.IcPlay
@@ -105,7 +109,7 @@ private val IcWarnF = cheio("warn-f", "M10.3 3.9a2 2 0 0 1 3.4 0l7.9 13.6a2 2 0 
 private val IcMinusF = cheio("minus-f", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM7.5 11a1 1 0 0 0 0 2h9a1 1 0 0 0 0-2z")
 private val IcInboxF = cheio("inbox-f", "M7.3 3h9.4a2 2 0 0 1 1.8 1.1L22 11v7a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-7l3.5-6.9A2 2 0 0 1 7.3 3zM4.2 12H8a1 1 0 0 1 .9.6l.7 1.4h4.8l.7-1.4a1 1 0 0 1 .9-.6h3.8l-2.7-5.3a.3.3 0 0 0-.3-.2H7.2a.3.3 0 0 0-.3.2z")
 
-private val fd20 = TextStyle(fontFamily = Clash, fontSize = 20.sp, lineHeight = 22.sp)
+private val fd20 = Display.copy(fontSize = 20.sp, lineHeight = 22.sp)
 
 /** PL do protótipo: texto do estado no peek e no contentDescription da pílula. */
 private val EstadoDia.texto get() = when (this) {
@@ -172,7 +176,7 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
     val proximas = remember(bs) { proximasBatidas(bs) }
     val dia = remember(d, hoje) { resumos(Periodo(hoje, hoje), hoje, d).single() }
     val encerrada = proximas.isEmpty()
-    val agora by rememberAgora(60_000) // relógio, trabalhadas e progresso: só este card recompõe, por minuto
+    val agora by rememberAgora(60_000) // relógio e trabalhadas: só este card recompõe, por minuto
     val vivo = trabalhadoAoVivoMin(bs, agora)
 
     Column(Modifier.fillMaxWidth().card(c).padding(21.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -195,21 +199,7 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
                 }
             }
         }
-        if (bs.isNotEmpty()) {
-            Timeline(bs, encerrada)
-            val meta = dia.metaMin
-            val pc = if (meta > 0) (vivo.toFloat() / meta).coerceIn(0f, 1f) else 0f
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.soft)
-                        .semantics { contentDescription = "Progresso da jornada"; progressBarRangeInfo = ProgressBarRangeInfo(pc, 0f..1f) },
-                ) { Box(Modifier.fillMaxWidth(pc).fillMaxHeight().clip(CircleShape).background(c.pri)) }
-                Text(
-                    when { meta == 0 -> "Dia sem meta"; vivo >= meta -> "Meta de ${fm(meta)} cumprida"; else -> "Faltam ${fm(meta - vivo)} para a meta de ${fm(meta)}" },
-                    style = MaterialTheme.typography.bodySmall, color = c.muted,
-                )
-            }
-        }
+        if (bs.isNotEmpty()) Timeline(bs, encerrada)
         if (encerrada) Botao("Jornada encerrada", null, suave = true, habilitado = false) {}
         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             proximas.forEach { t ->
@@ -245,7 +235,7 @@ private fun BotaoBase(texto: String, icone: ImageVector?, suave: Boolean, habili
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val alpha = if (habilitado) 1f else .5f
-        icone?.let { Icon(it, null, tint = fg.copy(alpha = alpha), modifier = Modifier.size(20.dp)) }
+        icone?.let { Icon(it, null, tint = (if (suave) c.accT else c.onpri).copy(alpha = alpha), modifier = Modifier.size(20.dp)) }
         Text(texto, color = fg.copy(alpha = alpha), style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
@@ -254,35 +244,50 @@ private fun nome(t: TipoBatida) = when (t) { INICIO -> "Início"; SAIDA_ALMOCO -
 
 @Composable
 private fun Timeline(bs: List<Batida>, encerrada: Boolean) {
-    val c = Horologium.colors
-    val nos = bs.map { Triple(hhmm(it.horario), "${nome(it.tipo)} às ${hhmm(it.horario)}", false) } +
-        if (encerrada) emptyList() else listOf(Triple("--:--", "Próxima batida ainda não registrada", true))
+    // Chave estável por batida: só o checkpoint novo anima ao surgir. O pendente não tem hora embaixo (D28).
+    val nos = bs.map { Triple(it.id, hhmm(it.horario), "${nome(it.tipo)} às ${hhmm(it.horario)}") } +
+        if (encerrada) emptyList() else listOf(Triple("pendente", null, "Próxima batida ainda não registrada"))
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-        nos.forEachIndexed { k, (hora, desc, pendente) ->
-            if (k > 0) {
-                val tracejada = pendente
-                Box(
-                    Modifier.weight(1f).padding(top = 6.dp).height(2.dp).drawBehind {
-                        val ext = 12.dp.toPx() // a linha passa por baixo dos nós (margin -12px do protótipo)
-                        drawLine(
-                            if (tracejada) c.line else c.ink, Offset(-ext, size.height / 2), Offset(size.width + ext, size.height / 2),
-                            strokeWidth = size.height,
-                            pathEffect = if (tracejada) PathEffect.dashPathEffect(floatArrayOf(6f, 4f)) else null,
-                        )
-                    },
-                )
-            }
-            Column(
-                Modifier.zIndex(1f).clearAndSetSemantics { contentDescription = desc },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    Modifier.size(14.dp).clip(CircleShape)
-                        .then(if (pendente) Modifier.background(c.soft).border(1.5.dp, c.line, CircleShape) else Modifier.background(c.ink)),
-                )
-                Text(hora, style = MaterialTheme.typography.bodyMedium, color = if (pendente) c.muted else c.ink)
-            }
+        nos.forEachIndexed { k, (id, hora, desc) ->
+            if (k > 0) Trecho(pendente = hora == null)
+            key(id) { Checkpoint(hora, desc) }
         }
+    }
+}
+
+@Composable
+private fun RowScope.Trecho(pendente: Boolean) {
+    val c = Horologium.colors
+    val fase = if (pendente) faseInfinita(1_000) else null // tracejado em movimento até o próximo checkpoint
+    Box(
+        Modifier.weight(1f).padding(top = 6.dp).height(2.dp).drawBehind {
+            val ext = 12.dp.toPx() // a linha passa por baixo dos nós (margin -12px do protótipo)
+            drawLine(
+                if (pendente) c.line else c.ink, Offset(-ext, size.height / 2), Offset(size.width + ext, size.height / 2),
+                strokeWidth = size.height,
+                // fase lida no draw: o quadro redesenha sem recompor
+                pathEffect = fase?.let { PathEffect.dashPathEffect(floatArrayOf(6f, 4f), (1 - it.value) * 10f) },
+            )
+        },
+    )
+}
+
+@Composable
+private fun Checkpoint(hora: String?, desc: String) {
+    val c = Horologium.colors
+    val surge = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { surge.animateTo(1f, tween(350, easing = LinearOutSlowInEasing)) }
+    Column(
+        Modifier.zIndex(1f)
+            .graphicsLayer { alpha = surge.value; scaleX = .6f + .4f * surge.value; scaleY = scaleX }
+            .clearAndSetSemantics { contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.size(14.dp).clip(CircleShape)
+                .then(if (hora == null) Modifier.background(c.soft).border(1.5.dp, c.line, CircleShape) else Modifier.background(c.ink)),
+        )
+        hora?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.ink) }
     }
 }
 
@@ -303,7 +308,7 @@ private fun RowScope.Stat(icone: ImageVector, valor: String, rotulo: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Icon(icone, null, tint = c.muted, modifier = Modifier.size(19.dp))
+        Icon(icone, null, tint = c.accT, modifier = Modifier.size(19.dp))
         BasicText(
             valor, maxLines = 1,
             style = MaterialTheme.typography.headlineLarge.copy(color = c.ink, lineHeight = 32.sp, textAlign = TextAlign.Center),
@@ -407,7 +412,7 @@ private fun DrawScope.desenharPilula(e: EstadoDia, sel: Boolean, c: HorologiumCo
             rr(c.line, .5.dp.toPx(), Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
         EstadoDia.ABONO -> { rr(c.soft); rr(c.line, .5.dp.toPx(), Stroke(1.dp.toPx())) }
         EstadoDia.SEM_LANCAMENTO -> rr(c.bad, .75.dp.toPx(), Stroke(1.5.dp.toPx()))
-        EstadoDia.HOJE -> { rr(c.pill); rr(c.info, 1.dp.toPx(), Stroke(2.dp.toPx())) }
+        EstadoDia.HOJE -> { rr(c.pill); rr(c.accT, 1.dp.toPx(), Stroke(2.dp.toPx())) }
         else -> rr(c.pill)
     }
     val ponto = when (e) { EstadoDia.POSITIVO -> c.ok; EstadoDia.NEGATIVO, EstadoDia.SEM_LANCAMENTO -> c.bad; else -> null }
@@ -459,12 +464,13 @@ private fun RowScope.CardSemana(d: Dados, hoje: LocalDate, onClick: () -> Unit) 
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+        // Mesma altura do "Ver todos" (48dp) no pé do card vizinho: 29 + 3 + 16 da letra.
+        Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
             semana.forEachIndexed { i, r ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    // 10h de trabalho = barra cheia (36dp)
+                    // 10h de trabalho = barra cheia (29dp)
                     if (r.trabalhadoMin > 0) Box(
-                        Modifier.width(18.dp).height((36f * r.trabalhadoMin / 600).coerceIn(4f, 36f).dp).clip(RoundedCornerShape(5.dp))
+                        Modifier.width(18.dp).height((29f * r.trabalhadoMin / 600).coerceIn(4f, 29f).dp).clip(RoundedCornerShape(5.dp))
                             .background(if (r.data == hoje) c.barnow else c.bar),
                     )
                     Text("${"DSTQQSS"[i]}", style = MaterialTheme.typography.bodySmall, color = c.muted)
@@ -490,7 +496,7 @@ private fun RowScope.CardDuplo(onClick: () -> Unit, desc: String, conteudo: @Com
 @Composable
 private fun Rotulo(icone: ImageVector, texto: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icone, null, tint = Horologium.colors.muted, modifier = Modifier.size(20.dp))
+        Icon(icone, null, tint = Horologium.colors.accT, modifier = Modifier.size(20.dp))
         Text(texto, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -502,7 +508,7 @@ private fun Mini(icone: ImageVector, n: Int) {
         Modifier.clip(CircleShape).background(c.soft).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icone, null, tint = c.muted, modifier = Modifier.size(15.dp))
+        Icon(icone, null, tint = c.accT, modifier = Modifier.size(15.dp))
         Text("$n", style = MaterialTheme.typography.bodyMedium)
     }
 }
