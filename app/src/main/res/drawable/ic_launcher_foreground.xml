@@ -1,14 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ícone #clock do protótipo ampliado: aro r=24 e ponteiros de 12h e ~4h (igual ao protótipo), dentro da zona segura (raio 33 em 108). -->
+<!-- D32: a constelação do Relógio (Horologium) marcando 8h, com a estrela principal no 12. Mesmo desenho de web/favicon.svg, dentro da zona segura (raio 33 em 108). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M54,30A24,24 0,1 1,54 78A24,24 0,1 1,54 30Z M54,41L54,54L62,59"
-        android:strokeColor="#161917"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:scaleX="0.66"
+        android:scaleY="0.66"
+        android:translateX="21"
+        android:translateY="23.97">
+        <path
+            android:pathData="M64.6,17.1A36,36 0 1,1 35.4,17.1"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M50,22L50,50L38.6,57.8L27.5,63"
+            android:strokeColor="#E4FF4A"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M45.6,50a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0ZM34.2,57.8a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0ZM23.1,63a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0ZM50 0Q52.24 11.76 64 14Q52.24 16.24 50 28Q47.76 16.24 36 14Q47.76 11.76 50 0Z"
+            android:fillColor="#E4FF4A" />
+    </group>
 </vector>

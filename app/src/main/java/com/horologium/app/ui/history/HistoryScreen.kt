@@ -1,8 +1,10 @@
 package com.horologium.app.ui.history
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,24 +60,29 @@ import com.horologium.app.domain.ResumoDia
 import com.horologium.app.domain.TipoBatida
 import com.horologium.app.domain.resumoPeriodo
 import com.horologium.app.domain.resumos
+import com.horologium.app.ui.BotaoIcone
+import com.horologium.app.ui.CardShape
+import com.horologium.app.ui.Chip
+import com.horologium.app.ui.FormaCampo
+import com.horologium.app.ui.IcChr
+import com.horologium.app.ui.Segmentado
+import com.horologium.app.ui.Selo
 import com.horologium.app.ui.Sheet
+import com.horologium.app.ui.card
+import com.horologium.app.ui.encolhe
 import com.horologium.app.ui.hhmm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.nomeDia
+import com.horologium.app.ui.pressao
 import com.horologium.app.ui.sg
+import com.horologium.app.ui.sheets.IcCal
 import com.horologium.app.ui.theme.Display
 import com.horologium.app.ui.theme.Horologium
+import com.horologium.app.ui.traco
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import com.horologium.app.ui.card
-import com.horologium.app.ui.CardShape
-import com.horologium.app.ui.Chip
-import com.horologium.app.ui.Segmentado
-import com.horologium.app.ui.BotaoIcone
-import com.horologium.app.ui.IcChr
-import com.horologium.app.ui.traco
 
 private val IcChl = traco("chl", "M15 6l-6 6 6 6")
 
@@ -129,8 +136,8 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
                         { mesRef = mesRef.minusMonths(1) }, { mesRef = mesRef.plusMonths(1) })
                     Busca.ANO -> Setas("$ano", { ano-- }, { ano++ })
                     Busca.PERIODO -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CampoData("Data inicial", ini, Modifier.weight(1f), max = hoje) { ini = it; if (fim < it) fim = it }
-                        CampoData("Data final", fim, Modifier.weight(1f), min = ini, max = hoje) { fim = it }
+                        CampoData("Data inicial", ini, Modifier.weight(1f), selo = false, max = hoje) { ini = it; if (fim < it) fim = it }
+                        CampoData("Data final", fim, Modifier.weight(1f), selo = false, min = ini, max = hoje) { fim = it }
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -224,22 +231,23 @@ private fun Setas(texto: String, anterior: () -> Unit, proximo: () -> Unit) {
     }
 }
 
-/** `.field` de data: abre o DatePicker M3; só datas em [min]..[max]. */
+/** D33: campo de data ([selo] = false quando dois dividem a linha): abre o DatePicker M3; só datas em [min]..[max]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CampoData(rotulo: String, data: LocalDate, modifier: Modifier = Modifier, min: LocalDate = LocalDate.MIN, max: LocalDate, onData: (LocalDate) -> Unit) {
+private fun CampoData(rotulo: String, data: LocalDate, modifier: Modifier = Modifier, selo: Boolean = true, min: LocalDate = LocalDate.MIN, max: LocalDate, onData: (LocalDate) -> Unit) {
     val c = Horologium.colors
     var aberto by rememberSaveable { mutableStateOf(false) }
-    val forma = RoundedCornerShape(14.dp)
-    Column(
-        modifier.clickable(role = Role.Button, onClickLabel = "Escolher data") { aberto = true },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val toque = remember { MutableInteractionSource() }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 62.dp).encolhe(pressao(toque), .03f).clip(FormaCampo).background(c.soft).border(1.5.dp, c.line, FormaCampo)
+            .clickable(toque, LocalIndication.current, role = Role.Button, onClickLabel = "Escolher data") { aberto = true }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(rotulo, style = MaterialTheme.typography.bodySmall, color = c.muted)
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(forma).background(c.soft).border(1.dp, c.line, forma).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) { Text(data.format(DDMMAAAA)) }
+        if (selo) Selo(IcCal)
+        Column {
+            Text(rotulo, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Text(data.format(DDMMAAAA))
+        }
     }
     if (!aberto) return
     // O DatePicker trabalha em milissegundos UTC da meia-noite.

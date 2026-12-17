@@ -1,4 +1,4 @@
-# Visual: fonte, paletas e animações (D26–D31)
+# Visual: fonte, paletas e animações (D26–D33)
 
 Vale para o Android e para a web. Os dois precisam ficar iguais.
 
@@ -72,13 +72,13 @@ Seletor no Perfil: grupo de rádio com duas linhas de três. Cada opção é uma
   - Mesmo espaçamento interno e mesma altura, ocupando a altura da linha.
   - No Esta semana, o mini gráfico de barras desce para o pé do card, na mesma altura do botão "Ver todos" do card Avisos, e não fica mais colado nas horas trabalhadas.
 
-## D29. Login, cadastro e link enviado
-Mais visual, sem perder o minimalismo:
-- **Marca no topo:** um relógio desenhado (círculo com borda `ink` e um ponteiro na cor de destaque `accT` girando devagar, uma volta a cada ~6 s) ao lado de "Horologium".
-- **Fundo:** uma forma orgânica grande e desfocada na cor de destaque `acc` com baixa opacidade (~18%), no canto superior direito, atrás do conteúdo.
-- **Card:** entra com fade e slide-up de ~12 px (~300 ms). Ao trocar entre login, cadastro e enviado, o conteúdo faz crossfade.
-- **Tela "Verifique seu e-mail":** ícone grande de envelope (~64) num círculo `pri` com o ícone em `onpri`. Um check se desenha (stroke animado, ~500 ms) ao abrir. Abaixo vêm o texto e o botão "Voltar para o login".
-- O login usa a paleta salva no aparelho (web: `localStorage` com a última paleta e tema; Android: a `config_app` local). Sem nada salvo, usa Lima e segue o sistema.
+## D29. Telas de acesso
+Entrar, criar conta, esqueci a senha, link enviado e (só na web) nova senha. São sempre **Lima claro**, seja qual for a paleta da conta; as cores da conta entram junto com o app.
+- **Céu em cima, folha embaixo:** o topo é um céu `hero` com a constelação em `hacc`; o formulário fica numa folha `surface` de cantos de 34 px. A partir de 860 px, na web, os dois ficam lado a lado.
+- **A constelação conta em que tela você está:** relógio para entrar e criar conta, chave para esqueci a senha, carta para link enviado. São as mesmas 6 estrelas, que se movem de uma figura para a outra em 800 ms.
+- **Criar conta:** a senha pede no mínimo 6 caracteres e a constelação tem 6 estrelas. Cada caractere acende uma, no céu e no medidor, que também diz em texto quantos faltam.
+- **Enquanto a rede responde**, a figura gira.
+- **Esqueci a senha** é uma tela própria e leva o e-mail já digitado. O link enviado lembra de procurar na caixa de spam.
 
 ## D30. Movimento reduzido
 Toda animação respeita a preferência do sistema:
@@ -86,7 +86,7 @@ Toda animação respeita a preferência do sistema:
 - Android: se a escala de animação do sistema for 0, nada se mexe. O Compose já respeita isso nas APIs `animate*`. Animações infinitas precisam checar `Settings.Global.ANIMATOR_DURATION_SCALE`.
 
 ## D31. Movimento
-O app é um relógio de ponto, então os botões são teclas. O movimento responde ao toque; sem toque, só se mexem os dois-pontos do relógio, o tracejado até a próxima batida e o ponteiro do login.
+O app é um relógio de ponto, então os botões são teclas. O movimento responde ao toque; sem toque, só se mexem os dois-pontos do relógio, o tracejado até a próxima batida e o céu das telas de acesso (uma volta em 4 minutos).
 - **Tecla** (`.btn`, `.ib`; `Botao`, `BotaoIcone`): tem 5 px de espessura (3 px nas redondas), afunda em 70 ms e volta com mola. Fica embaixo por pelo menos 110 ms na web, e no Android desce sempre até o fim, para aparecer também num toque rápido. Desabilitada, fica travada embaixo.
 - **Cards tocáveis, dias e opções de paleta** encolhem no toque.
 - **Segmentado:** o marcador desliza da opção anterior para a nova. **Aba:** o rótulo abre e fecha.
@@ -95,3 +95,18 @@ O app é um relógio de ponto, então os botões são teclas. O movimento respon
 - **Trocar paleta ou tema:** na web, a cor nova se abre em círculo a partir do toque (View Transitions; sem suporte, troca direto). No Android a troca é direta.
 - **Folha e aviso** entram e saem com movimento.
 - D30 vale para tudo: com movimento reduzido na web, a tecla apertada só escurece.
+
+## D32. Marca
+A logo é um relógio marcando 8 em ponto, desenhado como constelação: Horologium, o Relógio de Pêndulo, existe no céu do hemisfério sul. A estrela principal fica no 12 e a linha das outras forma os ponteiros.
+- Cores: fundo #161917, aro branco, estrela e ponteiros #E4FF4A.
+- No céu das telas de acesso aparecem as 6 estrelas; no ícone, a versão reduzida, que se lê a 16 px.
+- Arquivos: `web/favicon.svg`, `web/icone-180.png`, `docs/marca/play-store-512.png` (ficha da Play Store) e o ícone adaptável do Android, que também serve de monocromático.
+- As formas ficam em `web/ceu.js` e `ui/login/Ceu.kt`, com as mesmas coordenadas num quadro de 100×100. Ao mudar uma, mude a outra.
+
+## D33. Campos
+O campo é o contrário da tecla: a tecla afunda quando apertada, o campo sobe quando recebe foco.
+- Parado: encaixe `soft` de 62 px, cantos de 20 px, selo com o ícone e o rótulo dentro.
+- Com foco: sobe 3 px, mostra a borda de baixo em `acc`, o rótulo encolhe para cima e o selo acende.
+- Com erro: borda, rótulo e selo em `badT`; na web o campo também balança. O texto do erro continua embaixo.
+- Nas telas de acesso, o selo fica aceso quando o valor serve. Senha tem o botão de mostrar.
+- Vale para o app todo: data e período no Histórico, motivo do abono e, na web, o horário. No Android o horário usa o seletor do sistema.

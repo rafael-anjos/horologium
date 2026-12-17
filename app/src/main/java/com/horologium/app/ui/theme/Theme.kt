@@ -24,8 +24,9 @@ private val HorologiumShapes = Shapes(
     extraLarge = RoundedCornerShape(25.dp),
 )
 
+/** [ceu]: o topo da tela é o céu escuro do acesso (D32), então os ícones da barra de status ficam claros. */
 @Composable
-fun HorologiumTheme(tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA, content: @Composable () -> Unit) {
+fun HorologiumTheme(tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA, ceu: Boolean = false, content: @Composable () -> Unit) {
     val escuro = when (tema) {
         Tema.SISTEMA -> isSystemInDarkTheme()
         Tema.CLARO -> false
@@ -36,6 +37,8 @@ fun HorologiumTheme(tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA, con
     val scheme = base.copy(
         primary = c.pri, onPrimary = c.onpri,
         secondary = c.ink, onSecondary = c.surface,
+        // Seletor de horário e chips: sem isto o Material usa o lilás padrão.
+        primaryContainer = c.tint, onPrimaryContainer = c.ink, secondaryContainer = c.tint, onSecondaryContainer = c.ink,
         tertiary = c.info, onTertiary = c.onpri,
         background = c.bg, onBackground = c.ink,
         surface = c.surface, onSurface = c.ink,
@@ -51,7 +54,7 @@ fun HorologiumTheme(tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA, con
     if (!view.isInEditMode) SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !escuro
+            isAppearanceLightStatusBars = !escuro && !ceu
             isAppearanceLightNavigationBars = !escuro
         }
     }

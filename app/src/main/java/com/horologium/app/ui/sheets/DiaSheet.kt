@@ -17,7 +17,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -40,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.horologium.app.domain.*
 import com.horologium.app.domain.TipoBatida.*
 import com.horologium.app.ui.Botao
+import com.horologium.app.ui.Campo
 import com.horologium.app.ui.Chip
 import com.horologium.app.ui.IcFlag
 import com.horologium.app.ui.IcFood
@@ -179,11 +179,8 @@ fun DiaSheet(
             else Botao("Abono", IcCal, Modifier.weight(1f), suave = true) { erro = null; edicao = null; abonando = !abonando }
         }
         if (abonando && abono == null) {
-            OutlinedTextField(
-                motivo, { motivo = it }, Modifier.fillMaxWidth(),
-                label = { Text("Motivo do abono") }, singleLine = true,
-                supportingText = { Text("Obrigatório") },
-            )
+            Campo(motivo, { motivo = it }, "Motivo do abono", IcPen)
+            Text("Obrigatório", style = MaterialTheme.typography.bodySmall, color = c.muted)
             Botao("Salvar abono", null, Modifier.fillMaxWidth(), habilitado = motivo.isNotBlank()) {
                 abonar(data, motivo.trim()); abonando = false; motivo = ""
             }

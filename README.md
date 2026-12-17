@@ -24,8 +24,8 @@ app/src/test/  testes unitários e de UI (Robolectric)
 supabase/migrations/0001_init.sql   tabelas, CHECKs, RLS
 supabase/migrations/0002_excluir_conta.sql  RPC de exclusão de conta
 supabase/tests/                     RLS e exclusão (PGlite)
-web/index.html, app.js, calculo.js  app web (calculo.js = port de Calculo.kt)
-web/tests/                          testes do cálculo (node:test)
+web/index.html, app.js, calculo.js, ceu.js  app web (calculo.js = port de Calculo.kt; ceu.js = constelação do acesso)
+web/tests/                          testes do cálculo e da constelação (node:test)
 ```
 
 ## Compilar e testar

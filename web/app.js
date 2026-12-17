@@ -3,6 +3,7 @@
 import {
   montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
 } from './calculo.js';
+import { criarCeu } from './ceu.js';
 
 // Públicas por definição (D22): URL do projeto e chave publishable (sb_publishable_), nunca a chave secreta.
 const SUPABASE_URL = 'https://nrtrqjkijdvcackeetto.supabase.co';
@@ -204,7 +205,7 @@ async function marcarLidos(lista) {
 }
 
 /* ---------- render ---------- */
-// D29: o login abre com a última paleta e tema usados neste aparelho. Valores fora da lista caem no padrão (Lima, sistema).
+// Com sessão salva, a espera abre com a última paleta e tema usados neste aparelho. Valores fora da lista caem no padrão (Lima, sistema).
 const VISUAL = 'horologium.visual';
 // Cores de cada paleta (principal, secundária, destaque), como em docs/visual.md D27.
 const PALETAS = [
@@ -247,6 +248,8 @@ function segmentado(rot, ops, atual, pref, aoEscolher) {
   return h('div', { class: 'seg', role: 'group', 'aria-label': rot, style: `--n:${ops.length};--i:${i};--de:${de}` },
     ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === atual), id: pref + v, on: { click: () => v !== atual && aoEscolher(v, pref + v) } }, t)));
 }
+/** D33: campo com selo de ícone e rótulo que sobe. O input de texto precisa de placeholder ' ' para o CSS saber que está vazio. */
+const campo = (rot, icone, input) => h('label', { class: 'field' }, selo(ic(icone)), input, h('span', { class: 'cap' }, rot));
 const chip = (texto, cls = '', style) => h('span', { class: 'chip ' + cls, style }, texto);
 
 function renderHome() {
@@ -424,7 +427,7 @@ function abrirDia(data, from) {
         tipos.length > 0 && h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo da batida' }, tipos.map(t => h('button', {
           class: 'fchip', 'aria-pressed': String(t === est.edicao.tipo), 'data-foco': 'tipo' + t, on: { click: () => { est.edicao.tipo = t; folhaAtual(true); } },
         }, NOME_BATIDA[t]))),
-        h('label', { class: 'field' }, h('span', { class: 'cap' }, 'Horário'), inp),
+        campo('Horário', 'clock', inp),
         h('div', { class: 'acoes' }, h('button', { class: 'btn', 'data-foco': 'lancar', on: { click: salvar } }, 'Salvar'),
           h('button', { class: 'btn soft', 'data-foco': 'lancar', on: { click: () => abrirForm(null) } }, 'Cancelar')));
     }
@@ -432,11 +435,11 @@ function abrirDia(data, from) {
     let abonoForm = null;
     if (est.abonando && !abono) {
       const salvarAb = h('button', { class: 'btn', 'data-foco': 'abono', disabled: !est.motivo.trim() }, 'Salvar abono'); // após salvar, o foco vai para "Remover abono"
-      const inp = h('input', { type: 'text', id: 'ab-motivo', 'aria-describedby': 'ab-obr', on: { input: e => { est.motivo = e.target.value; salvarAb.disabled = !est.motivo.trim(); } } });
+      const inp = h('input', { type: 'text', placeholder: ' ', id: 'ab-motivo', 'aria-describedby': 'ab-obr', on: { input: e => { est.motivo = e.target.value; salvarAb.disabled = !est.motivo.trim(); } } });
       inp.value = est.motivo;
       salvarAb.addEventListener('click', async () => { if (await rodar(() => abonar(data, est.motivo), erro)) { est.abonando = false; est.motivo = ''; } });
       abonoForm = h('div', { class: 'col', style: 'gap:10px' },
-        h('label', { class: 'field' }, h('span', { class: 'cap' }, 'Motivo do abono'), inp, h('span', { class: 'cap', id: 'ab-obr' }, 'Obrigatório')), salvarAb);
+        campo('Motivo do abono', 'pen', inp), h('span', { class: 'cap', id: 'ab-obr' }, 'Obrigatório'), salvarAb);
     }
 
     return [
@@ -546,13 +549,13 @@ function renderHist() {
   const dias = resumos({ inicio: a, fim: b < hoje ? b : hoje }, hoje, d).filter(r => r.estado !== 'ANTES_DO_USO').reverse();
   const rp = resumoPeriodo(dias);
   const lista = ui.flt === 'Extras' ? dias.filter(r => r.saldoMin > 0) : ui.flt === 'Faltas' ? dias.filter(r => r.saldoMin < 0) : dias;
-  const campo = (rot, k, min) => h('label', { class: 'field' }, h('span', { class: 'cap' }, rot), h('input', {
+  const data = (rot, k, min) => campo(rot, 'cal', h('input', {
     type: 'date', value: ui[k], max: hoje, min, on: { change: e => { if (!e.target.value) return; ui[k] = e.target.value; if (k === 'hi' && ui.hf < ui.hi) ui.hf = ui.hi; renderHist(); $('#' + 'h-' + k)?.focus(); } }, id: 'h-' + k,
   }));
   const setas = (txt, ant, prox) => h('div', { class: 'row sb' }, h('button', { class: 'ib', 'aria-label': 'Anterior', id: 'h-ant', on: { click: () => { ant(); renderHist(); $('#h-ant').focus(); } } }, ic('chl')),
     h('span', { 'aria-live': 'polite' }, txt), h('button', { class: 'ib', 'aria-label': 'Próximo', id: 'h-prox', on: { click: () => { prox(); renderHist(); $('#h-prox').focus(); } } }, ic('chr')));
   const somaMes = n => { const t = y * 12 + (m - 1) + n; ui.hm = `${Math.floor(t / 12)}-${p2(t % 12 + 1)}`; };
-  const ctl = { Dia: () => campo('Data', 'hd'), Período: () => h('div', { class: 'row', style: 'align-items:flex-end' }, campo('Data inicial', 'hi'), campo('Data final', 'hf', ui.hi)),
+  const ctl = { Dia: () => data('Data', 'hd'), Período: () => h('div', { class: 'row', style: 'align-items:flex-end' }, data('Data inicial', 'hi'), data('Data final', 'hf', ui.hi)),
     Ano: () => setas(String(ui.ha), () => ui.ha--, () => ui.ha++), Mês: () => setas(`${MF[m - 1][0].toUpperCase() + MF[m - 1].slice(1)} de ${y}`, () => somaMes(-1), () => somaMes(1)) }[ui.busca]();
   const seg = (rot, opcoes, k) => segmentado(rot, opcoes.map(t => [t, t]), ui[k], `h-${k}-`, (v, id) => { ui[k] = v; renderHist(); document.getElementById(id).focus(); });
 
@@ -697,12 +700,52 @@ document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click'
 }));
 
 /* ---------- auth (D23) ---------- */
+const TELAS = { // título, texto e desenho do céu (D32)
+  login: ['Hora de entrar', 'Use seu e-mail e senha para bater o ponto.', 'relogio'],
+  cadastro: ['Crie sua conta', 'Cada caractere da senha acende uma estrela do relógio.', 'relogio'],
+  recuperar: ['Esqueceu a senha?', 'Enviamos um link para você criar outra.', 'chave'],
+  enviado: ['Verifique seu e-mail', '', 'carta'],
+  nova: ['Crie uma nova senha', 'Depois de salvar, você já entra.', 'relogio'],
+  espera: ['Quase lá', '', 'relogio'],
+};
+const FORMS = [['#f-login', 'login'], ['#f-cad', 'cadastro'], ['#f-rec', 'recuperar'], ['#enviado', 'enviado'], ['#f-nova', 'nova'], ['#espera', 'espera']];
+const ceu = criarCeu($('#ceu'), semMovimento);
+let telaAtual = 'login';
 const tela = (qual) => {
+  const abrindo = $('#entrada').hidden;
   $('#entrada').hidden = qual === 'app';
   $('#app').hidden = $('#nav').hidden = qual !== 'app';
-  $('#ent-sub').textContent = qual === 'cadastro' ? 'Crie sua conta para usar o Horologium.' : 'Entre com sua conta para usar o Horologium.';
-  for (const [id, q] of [['#f-login', 'login'], ['#f-cad', 'cadastro'], ['#enviado', 'enviado'], ['#f-nova', 'nova'], ['#espera', 'espera']]) $(id).hidden = qual !== q;
+  if (qual === 'app') return;
+  telaAtual = qual;
+  if (qual !== 'espera') aplicarVisual('CLARO', 'LIMA'); // acesso é sempre Lima claro; a espera já usa as cores da conta
+  const [titulo, sub, forma] = TELAS[qual], folha = $('#folha');
+  $('#entrada').dataset.tela = qual;
+  $('#ent-t').textContent = titulo; $('#ent-sub').textContent = sub; $('#ent-sub').hidden = !sub;
+  for (const [id, q] of FORMS) $(id).hidden = qual !== q;
+  document.querySelectorAll('.ver').forEach(b => verSenha(b, false));
+  folha.classList.remove('sobe'); void folha.offsetWidth; folha.classList.add('sobe'); // recomeça a entrada dos itens
+  const senha = { cadastro: '#c-senha', nova: '#n-senha' }[qual];
+  ceu(forma, senha ? Math.min(6, $(senha).value.length) : 6, abrindo ? 1600 : 800);
+  if (senha) medirSenha(senha);
 };
+function verSenha(b, mostrar) {
+  b.setAttribute('aria-pressed', String(mostrar));
+  $('#' + b.getAttribute('aria-controls')).type = mostrar ? 'text' : 'password';
+}
+document.querySelectorAll('.ver').forEach(b => b.addEventListener('click', () => verSenha(b, b.getAttribute('aria-pressed') !== 'true')));
+/** O mínimo da senha são 6 caracteres, e a constelação tem 6 estrelas: cada caractere acende uma. */
+function medirSenha(id) {
+  const p = id[1], n = Math.min(6, $(id).value.length);
+  $(`#${p}-estrelas`).childNodes.forEach((e, k) => e.classList.toggle('on', k < n));
+  $(`#${p}-dica`).textContent = n === 0 ? 'Mínimo de 6 caracteres' : n < 6 ? (n === 5 ? 'Falta 1 caractere' : `Faltam ${6 - n} caracteres`) : 'Senha no tamanho certo';
+}
+for (const id of ['#c-senha', '#n-senha']) {
+  $(id).dataset.dica = id[1] + '-dica'; $(id).setAttribute('aria-describedby', id[1] + '-dica');
+  $(`#${id[1]}-estrelas`).append(...Array.from({ length: 6 }, () => ic('estrela', 'f')));
+  $(id).addEventListener('input', () => { medirSenha(id); ceu('relogio', Math.min(6, $(id).value.length), 450); });
+}
+// "Confirmar senha" só fica válido (selo aceso) quando bate com a senha.
+['#c-senha', '#c-senha2'].forEach(c => $(c).addEventListener('input', () => $('#c-senha2').setCustomValidity($('#c-senha').value === $('#c-senha2').value ? '' : 'diferente')));
 const erroL = $('#l-erro'), infoL = $('#l-info');
 /** Mostra [msg] em [erroId] e marca [campos] (dentre [todos]) com aria-invalid; sem msg, limpa tudo. */
 function marcarErro(erroId, todos, msg, campos = todos) {
@@ -710,35 +753,41 @@ function marcarErro(erroId, todos, msg, campos = todos) {
   for (const c of todos) {
     const on = !!msg && campos.includes(c);
     for (const [k, v] of [['aria-invalid', 'true'], ['aria-describedby', erroId]]) on ? $(c).setAttribute(k, v) : $(c).removeAttribute(k);
+    if (!on && $(c).dataset.dica) $(c).setAttribute('aria-describedby', $(c).dataset.dica);
   }
   const primeiro = msg && todos.find(c => campos.includes(c));
   if (primeiro) $(primeiro).focus();
 }
 const erroLogin = (msg, campos) => marcarErro('l-erro', ['#l-email', '#l-senha'], msg, campos);
 const erroCad = (msg, campos) => marcarErro('c-erro', ['#c-email', '#c-senha', '#c-senha2'], msg, campos);
+const erroRec = (msg, campos) => marcarErro('r-erro', ['#r-email'], msg, campos);
+const erroNova = (msg, campos) => marcarErro('n-erro', ['#n-senha'], msg, campos);
+const limparErros = () => { erroLogin(''); erroCad(''); erroRec(''); erroNova(''); infoL.textContent = ''; };
+const girar = on => $('#entrada').classList.toggle('girando', on); // o relógio corre enquanto a rede responde
 async function ocupado(form, fn) {
   const bts = document.querySelectorAll(form + ' button');
   bts.forEach(b => { b.disabled = true; });
-  erroLogin(''); erroCad(''); infoL.textContent = '';
-  try { await fn(); } finally { bts.forEach(b => { b.disabled = false; }); }
+  limparErros(); girar(true);
+  try { await fn(); } finally { bts.forEach(b => { b.disabled = false; }); if (telaAtual !== 'espera') girar(false); }
 }
+const CAMPO_EMAIL = { login: '#l-email', cadastro: '#c-email', recuperar: '#r-email' };
 function irPara(qual) {
-  erroLogin(''); erroCad(''); infoL.textContent = '';
-  if (qual === 'cadastro') $('#c-email').value = $('#l-email').value.trim();
-  if (qual === 'login') { $('#c-senha').value = $('#c-senha2').value = ''; }
+  limparErros();
+  $(CAMPO_EMAIL[qual]).value = $(CAMPO_EMAIL[telaAtual] || '#l-email').value.trim();
+  if (qual === 'login') $('#c-senha').value = $('#c-senha2').value = '';
   tela(qual);
-  $(qual === 'cadastro' ? '#c-email' : '#l-email').focus();
+  $(CAMPO_EMAIL[qual]).focus({ preventScroll: true }); scrollTo(0, 0);
 }
 /** Tela de confirmação depois de enviar um link por e-mail (cadastro ou redefinição). */
 function mostrarEnviado(texto) {
   $('#v-msg').textContent = texto;
   $('#c-senha').value = $('#c-senha2').value = $('#l-senha').value = '';
   tela('enviado');
-  $('#v-t').focus();
+  $('#ent-t').focus();
 }
 $('#b-ir-cad').addEventListener('click', () => irPara('cadastro'));
-$('#b-ir-login').addEventListener('click', () => irPara('login'));
-$('#b-voltar-login').addEventListener('click', () => irPara('login'));
+$('#b-esqueci').addEventListener('click', () => irPara('recuperar'));
+document.querySelectorAll('.ir-login').forEach(b => b.addEventListener('click', () => irPara('login')));
 $('#f-login').addEventListener('submit', e => {
   e.preventDefault();
   const em = $('#l-email').value.trim(), s = $('#l-senha').value;
@@ -762,48 +811,49 @@ $('#f-cad').addEventListener('submit', e => {
     if (!data.session) mostrarEnviado(`Enviamos um link de confirmação para ${em}. Abra o link para ativar a conta e depois entre com seu e-mail e senha.`);
   });
 });
-$('#b-esqueci').addEventListener('click', () => {
-  const em = $('#l-email').value.trim();
-  if (!em.includes('@')) { erroLogin('Informe o e-mail para redefinir a senha.', ['#l-email']); infoL.textContent = ''; return; }
-  ocupado('#f-login', async () => {
+$('#f-rec').addEventListener('submit', e => {
+  e.preventDefault();
+  const em = $('#r-email').value.trim();
+  if (!em.includes('@')) return erroRec('Informe um e-mail válido.');
+  ocupado('#f-rec', async () => {
     const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin });
-    if (error) erroLogin('Não foi possível enviar o link. Verifique a conexão e tente de novo.', []);
-    else mostrarEnviado(`Enviamos um link para redefinir a senha para ${em}. Abra o link neste navegador para escolher a nova senha.`);
+    if (error) return erroRec('Não foi possível enviar o link. Verifique a conexão e tente de novo.', []);
+    $('#l-email').value = em;
+    mostrarEnviado(`Enviamos um link para redefinir a senha para ${em}. Abra o link neste navegador para escolher a nova senha.`);
   });
 });
-$('#f-nova').addEventListener('submit', async e => {
+$('#f-nova').addEventListener('submit', e => {
   e.preventDefault();
-  const s = $('#n-senha').value, erro = $('#n-erro');
-  if (s.length < 6) { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
-  $('#b-nova').disabled = true; erro.textContent = '';
-  const { error } = await sb.auth.updateUser({ password: s });
-  $('#b-nova').disabled = false;
-  if (error) { erro.textContent = 'Não foi possível salvar a nova senha. Abra o link do e-mail de novo.'; return; }
-  recuperando = false; $('#n-senha').value = '';
-  const { data } = await sb.auth.getSession();
-  entrou(data.session);
+  const s = $('#n-senha').value;
+  if (s.length < 6) return erroNova('A senha precisa ter pelo menos 6 caracteres.');
+  ocupado('#f-nova', async () => {
+    const { error } = await sb.auth.updateUser({ password: s });
+    if (error) return erroNova('Não foi possível salvar a nova senha. Abra o link do e-mail de novo.', []);
+    recuperando = false; $('#n-senha').value = '';
+    const { data } = await sb.auth.getSession();
+    entrou(data.session);
+  });
 });
 async function entrou(s) {
   const u = uid = s.user.id; email = s.user.email || '';
-  tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true;
+  tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true; girar(true);
   try {
     await carregar();
     if (u !== uid) return; // outro entrou() já cuida da conta nova
-    tela('app');
+    tela('app'); girar(false);
     $('#s-home').classList.add('abre'); setTimeout(() => $('#s-home').classList.remove('abre'), 1500); // D31: só na entrada, não a cada redesenho
   } catch (e) {
     if (u !== uid) return; // a sessão caiu durante o carregamento: o SIGNED_OUT já mostrou o login
     $('#e-msg').textContent = 'Não foi possível baixar seus dados. Verifique a conexão e tente de novo.';
-    $('#e-acoes').hidden = false;
+    $('#e-acoes').hidden = false; girar(false);
   }
 }
 function saiu() {
   fecharFolha();
   uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
   ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
-  visualSalvo();
   $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
-  tela('login');
+  girar(false); tela('login');
 }
 $('#b-tentar').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); data.session ? entrou(data.session) : saiu(); });
 $('#b-sair-e').addEventListener('click', () => sb.auth.signOut({ scope: 'local' }));

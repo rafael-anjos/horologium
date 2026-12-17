@@ -95,11 +95,11 @@ private enum class Aba(val rotulo: String, val icone: ImageVector) {
 }
 
 @Composable
-fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA) = HorologiumTheme(tema, paleta) {
+fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA, paleta: Paleta = Paleta.LIMA) {
     // Sem config (só debug e testes, D14) abre direto.
     val nuvem = (LocalContext.current.applicationContext as? HorologiumApplication)?.nuvem
-    if (nuvem == null) Telas(vm)
-    else GateLogin(nuvem.email, nuvem::entrar, nuvem::criarConta, nuvem::redefinirSenha) { Telas(vm) }
+    if (nuvem == null) HorologiumTheme(tema, paleta) { Telas(vm) }
+    else GateLogin(nuvem.email, nuvem::entrar, nuvem::criarConta, nuvem::redefinirSenha, tema, paleta) { Telas(vm) }
 }
 
 @Composable
