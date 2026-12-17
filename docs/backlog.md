@@ -185,6 +185,7 @@ Decisão do Rafael, final: (1) o Android só entra com conta; (2) https://horolo
   - `/` e `/index.html` → `web/index.html` (`text/html; charset=utf-8`)
   - `/app.js` → `web/app.js`
   - `/calculo.js` → `web/calculo.js` (`text/javascript; charset=utf-8`; o raw do GitHub vem `text/plain` + nosniff, e o módulo não carrega sem esse MIME)
+  - `/ceu.js`, `/favicon.svg` e `/icone-180.png` → o arquivo de mesmo nome em `web/`
   - qualquer outro caminho → 404
   - Headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
   - O protótipo de dados fake deixa de ser servido (fica no repo como referência).
