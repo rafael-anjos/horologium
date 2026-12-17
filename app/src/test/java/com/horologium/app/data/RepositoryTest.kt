@@ -152,6 +152,35 @@ class RepositoryTest {
             fila().map { it.first to it.second })
     }
 
+    /** D34: só a primeira mudança guarda a regra antiga, e sem dia realizado não há o que guardar. */
+    @Test fun mudarEscalaOuToleranciaGuardaARegraDosDiasJaRealizados() = runTest {
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 420, false), hoje = dia)
+        assertTrue(repo.dados.first().escalaAnterior.isEmpty()) // conta nova ainda acertando a escala
+
+        repo.lancarBatida(dia, INICIO, h(8)); repo.lancarBatida(dia, FIM, h(15))
+        val terca = dia.plusDays(1)
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), hoje = terca)
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 330, false), hoje = terca)
+        val d = repo.dados.first()
+        assertEquals(listOf(RegraEscala(EscalaDia(DayOfWeek.MONDAY, 420, false), dia, 0)), d.escalaAnterior)
+        assertEquals(0, resumos(Periodo(dia, dia), terca, d).single().saldoMin)
+        assertEquals(330, resumos(Periodo(dia.plusDays(7), dia.plusDays(7)), terca, d).single().metaMin)
+        assertEquals(1, fila().count { it.first == "escala_anterior" })
+        assertTrue(Triple("escala_anterior", "1|$dia", OpSync.UPSERT) in fila())
+
+        repo.salvarConfig(ConfigApp(toleranciaMin = 10), hoje = terca)
+        assertEquals(7, repo.dados.first().escalaAnterior.size)
+        assertTrue(repo.dados.first().escalaAnterior.all { it.toleranciaMin == 0 })
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.salvarConfig(ConfigApp(toleranciaMin = 61)) } }
+    }
+
+    /** Jornada de hoje já encerrada também é dia realizado. */
+    @Test fun mudarEscalaDepoisDoFimNaoMudaHoje() = runTest {
+        repo.lancarBatida(dia, INICIO, h(8)); repo.lancarBatida(dia, FIM, h(16))
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), hoje = dia)
+        assertEquals(0, resumos(Periodo(dia, dia), dia, repo.dados.first()).single().saldoMin)
+    }
+
     @Test fun dadosReemiteAposEscrita() = runTest {
         val ch = Channel<Dados>(Channel.UNLIMITED)
         val job = launch(Dispatchers.Default) { repo.dados.collect { ch.send(it) } }

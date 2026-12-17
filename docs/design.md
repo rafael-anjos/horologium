@@ -19,11 +19,13 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 
 ## 4. Regras de negócio
 4.1 Escala: por dia da semana, horas mínimas ou "Folga" (ex.: seg–sex 8h, sáb 4h, dom folga). Folga não gera falta.
+- **D34. Mudar a escala não recalcula o passado.** A regra nova vale a partir de hoje (ou de amanhã, se a jornada de hoje já foi encerrada). A regra antiga fica em `escala_anterior`, válida até o dia `ate`; só a primeira mudança do dia a guarda. Sem nenhum dia realizado, a mudança vale para tudo: é a conta nova ainda acertando a escala.
 4.2 Extras e faltas:
 - Saldo do dia = trabalhadas − mínimas da escala. Extras e faltas separadas; app exibe o saldo.
 - Trabalhadas contam só intervalos fechados: início→saída almoço e retorno→fim. Intervalo sem a batida que o fecha não conta.
 - Dia da escala sem nenhuma batida gera as horas mínimas como falta, automaticamente (sábado 4h não trabalhado = 4h de falta).
 - A falta é calculada, não gravada.
+- **D35. Tolerância por dia**, de 0 a 60 min em passos de 5 (padrão 0, no Perfil). Diferença até o limite não conta como extra nem falta; acima dele conta inteira. Dia da escala sem batida é falta cheia. Mudar a tolerância segue a D34: não mexe em dias já realizados.
 4.3 Abono: dia abonado com motivo deixa de gerar falta.
 4.4 Violações: tipos fixos, usuário ajusta o limite. App avisa toda vez que uma jornada descumpre um limite.
 - Almoço acima de X (padrão 2h). Almoço abaixo de X (padrão 1h). Extra por jornada acima de X (padrão 2h).
@@ -40,12 +42,13 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 | Tabela | O que guarda |
 |---|---|
 | escala_dia | Dia da semana, horas mínimas (min) e se é folga |
+| escala_anterior | Escala e tolerância que valeram até uma data (D34) |
 | batida | Data da jornada, tipo (início, saída almoço, retorno, fim), horário e marca editada |
 | abono | Data e motivo |
 | config_violacao | Tipo (almoco_acima, almoco_abaixo, extra_acima), limite em min e se está ativa |
 | fila_sync | O que mudou e ainda não subiu |
 | aviso_lido | Tipo do aviso e data da jornada, só para avisos lidos |
-| config_app | Período dos cards da tela inicial (padrão 30 dias) |
+| config_app | Período dos cards da tela inicial (padrão 30 dias), tema, paleta e tolerância |
 
 Padrões: almoço acima 120, abaixo 60, extra acima 120. A data da jornada fica gravada na batida (não derivada do horário), para o dia não mudar ao editar perto da meia-noite.
 Nunca gravado: trabalhadas, saldo, extras/faltas do dia; falta automática (dia da escala, sem folga, sem abono, sem batida); jornada sem finalizar; violações (almoço só avaliado com saída e retorno; extra avaliada por jornada).
@@ -69,5 +72,5 @@ Inbox: três tipos de aviso — violação, hora falta na última jornada encerr
 - Detalhe do dia: componente único (aberto por pílula, aviso ou histórico). Permite abono, corrigir batida e lançar batida. Toda alteração recebe "editada"; ordem impossível de batidas é rejeitada (ex.: retorno antes da saída).
 - Avisos: não lidos primeiro. Tocar leva ao dia e marca como lido.
 - Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe.
-- Perfil: escala, violações, período dos cards, tema (claro/escuro) e paleta.
+- Perfil: escala, tolerância, violações, período dos cards, tema (claro/escuro) e paleta.
 6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões como teclas na cor de destaque, tipografia em dois níveis (rótulo pequeno cinza, número grande). Verde, vermelho e azul só para status. Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque. Fonte Manrope, seis paletas (Lima, Marinho, Floresta, Oceano, Vinho, Cobalto) com claro e escuro e as animações: ver [visual.md](visual.md) (D26–D33).

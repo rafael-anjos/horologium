@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
   resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
+  regrasAGuardar,
 } from '../calculo.js'
 
 // 2026-11-22 domingo, 23 segunda ... 28 sábado
@@ -19,15 +20,15 @@ const violacoes = [
   { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
   { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
 ]
-const configApp = { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA' }
+const configApp = { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA', toleranciaMin: 0 }
 
 let seq = 0
 const b = (dia, tipo, hhmm) => ({ id: `b${seq++}`, dataJornada: dia, tipo, horario: `${dia}T${hhmm}:00`, editada: false })
 const TIPOS = ['INICIO', 'SAIDA_ALMOCO', 'RETORNO', 'FIM']
 const jornada = (dia, ...h) => h.map((x, i) => b(dia, TIPOS[i], x))
 const inicioFim = (dia, i, f) => [b(dia, 'INICIO', i), b(dia, 'FIM', f)]
-const dados = (batidas = [], { abonos = [], lidos = new Set(), esc = escala, vio = violacoes, config = configApp } = {}) =>
-  ({ escala: esc, batidas, abonos, violacoes: vio, lidos, config })
+const dados = (batidas = [], { abonos = [], lidos = new Set(), esc = escala, vio = violacoes, config = configApp, anterior = [] } = {}) =>
+  ({ escala: esc, escalaAnterior: anterior, batidas, abonos, violacoes: vio, lidos, config })
 const dia = (data, hoje, d) => {
   const rs = resumos({ inicio: data, fim: data }, hoje, d)
   assert.equal(rs.length, 1)
@@ -380,13 +381,42 @@ test('avisos_batidaFuturaDentroDoPeriodo_naoGeraAviso', () => {
   assert.deepEqual(av, [])
 })
 
+// D34 e D35
+
+test('regraAnterior_valeAteODiaGuardado_depoisValeAAtual', () => {
+  const datas = [somarDias(seg, -7), seg, somarDias(seg, 7)], hoje = somarDias(seg, 9)
+  const anterior = [{ diaSemana: 1, ate: seg, minutosMin: 480, folga: true, toleranciaMin: 0 }, { diaSemana: 1, ate: datas[0], minutosMin: 360, folga: false, toleranciaMin: 0 }]
+  const d = dados(datas.flatMap(x => inicioFim(x, '08:00', '14:00')), { anterior })
+  assert.deepEqual(datas.map(x => dia(x, hoje, d).metaMin), [360, 0, 480])
+  assert.deepEqual(datas.map(x => dia(x, hoje, d).saldoMin), [0, 360, -120])
+  assert.equal(dia(seg, hoje, d).estado, 'FOLGA')
+})
+
+test('tolerancia_ateOLimiteZera_acimaContaInteiro_semBatidaEFaltaCheia', () => {
+  const config = { ...configApp, toleranciaMin: 10 }
+  const r = f => dia(ter, qua, dados(inicioFim(ter, '08:00', f), { config }))
+  assert.deepEqual(['16:10', '15:50', '16:11', '15:49'].map(f => r(f).saldoMin), [0, 0, 11, -11])
+  assert.equal(r('15:50').estado, 'ZERO')
+  const esc = [{ diaSemana: 2, minutosMin: 5, folga: false }]
+  assert.equal(dia(ter, qua, dados(inicioFim(seg, '08:00', '16:00'), { esc, config })).saldoMin, -5)
+})
+
+test('regrasAGuardar_protegeDiasRealizados_umaVezPorDia', () => {
+  assert.deepEqual(regrasAGuardar([1], ter, dados()), []) // conta nova ainda acertando a escala
+  const bs = inicioFim(seg, '08:00', '16:00'), guardada = { diaSemana: 1, minutosMin: 480, folga: false, ate: seg, toleranciaMin: 0 }
+  assert.deepEqual(regrasAGuardar([1], ter, dados(bs)), [guardada])
+  assert.deepEqual(regrasAGuardar([1], seg, dados(bs)), [guardada]) // hoje já encerrado também é dia realizado
+  assert.deepEqual(regrasAGuardar([1], seg, dados([bs[0]])), []) // hoje em andamento segue a regra nova
+  assert.deepEqual(regrasAGuardar([1], ter, dados(bs, { anterior: [guardada] })), [])
+})
+
 // montarDados (D17)
 
-const vazio = { escala_dia: [], batida: [], abono: [], config_violacao: [], aviso_lido: [], config_app: [] }
+const vazio = { escala_dia: [], escala_anterior: [], batida: [], abono: [], config_violacao: [], aviso_lido: [], config_app: [] }
 
 test('montarDados_tudoVazio_daPadroes', () => {
   const d = montarDados(vazio)
-  assert.deepEqual(d, { ...PADROES, batidas: [], abonos: [], lidos: new Set() })
+  assert.deepEqual(d, { ...PADROES, escalaAnterior: [], batidas: [], abonos: [], lidos: new Set() })
   assert.deepEqual(PADROES.escala, escala)
   assert.deepEqual(PADROES.violacoes, violacoes)
   assert.deepEqual(PADROES.config, configApp)
@@ -400,17 +430,19 @@ test('montarDados_escalaParcial_completaComPadroes', () => {
 test('montarDados_converteSnakeCaseDeTodasAsTabelas', () => {
   const d = montarDados({
     escala_dia: [],
+    escala_anterior: [{ user_id: 'u', dia_semana: 1, ate: seg, minutos_min: 360, folga: false, tolerancia_min: 5 }],
     batida: [{ id: 'x', user_id: 'u', data_jornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }],
     abono: [{ user_id: 'u', data: ter, motivo: 'médico' }],
     config_violacao: [{ user_id: 'u', tipo: 'EXTRA_ACIMA', limite_min: 30, ativa: false }],
     aviso_lido: [{ user_id: 'u', tipo: 'HORA_FALTA', data_jornada: ter }],
-    config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO', paleta: 'FLORESTA' }],
+    config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO', paleta: 'FLORESTA', tolerancia_min: 10 }],
   })
+  assert.deepEqual(d.escalaAnterior, [{ diaSemana: 1, ate: seg, minutosMin: 360, folga: false, toleranciaMin: 5 }])
   assert.deepEqual(d.batidas, [{ id: 'x', dataJornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }])
   assert.deepEqual(d.abonos, [{ data: ter, motivo: 'médico' }])
   assert.deepEqual(d.violacoes, [...violacoes.slice(0, 2), { tipo: 'EXTRA_ACIMA', limiteMin: 30, ativa: false }])
   assert.deepEqual(d.lidos, new Set([`HORA_FALTA|${ter}`]))
-  assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO', paleta: 'FLORESTA' })
+  assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO', paleta: 'FLORESTA', toleranciaMin: 10 })
 })
 
 test('montarDados_horarioSemSegundosOuComFracao_normalizaPara19', () => {

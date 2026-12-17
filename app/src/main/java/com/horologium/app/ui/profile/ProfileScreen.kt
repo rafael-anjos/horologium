@@ -87,6 +87,7 @@ private val ROTULO_VIOLACAO = mapOf(
     TipoViolacao.EXTRA_ACIMA to "Extra por jornada acima de",
 )
 
+private val IcRelogio = traco("relogio", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2")
 private val IcTema = traco("tema", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 3v18M12 7.5h7.6M12 12h9M12 16.5h7.6")
 private val NOME_PALETA = mapOf(Paleta.LIMA to "Lima", Paleta.MARINHO to "Marinho", Paleta.FLORESTA to "Floresta",
     Paleta.OCEANO to "Oceano", Paleta.VINHO to "Vinho", Paleta.COBALTO to "Cobalto")
@@ -131,6 +132,17 @@ fun ProfileScreen(
                     )
                 }
             }
+            Text("Mudanças valem daqui para a frente. Dias já realizados não mudam.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+        }
+
+        Card(IcRelogio, "Tolerância", "Diferença por dia que não conta como extra nem falta") {
+            Linha {
+                Text("Ignorar até", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Passo("tolerância", "${cfg.toleranciaMin} min", cfg.toleranciaMin, 0..60, 5) { salvarConfig(cfg.copy(toleranciaMin = it)) }
+            }
+            Text(if (cfg.toleranciaMin == 0) "Sem tolerância: todo minuto conta."
+                else "Passou de ${cfg.toleranciaMin} min, a diferença conta inteira. Dias já realizados não mudam.",
+                style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
 
         Card(IcWarn, "Violações", "Você é avisado quando uma jornada passar do limite") {

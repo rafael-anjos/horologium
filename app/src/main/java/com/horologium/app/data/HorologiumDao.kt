@@ -7,6 +7,7 @@ import java.time.LocalDate
 @Dao
 interface HorologiumDao {
     @Query("SELECT * FROM escala_dia ORDER BY dia_semana") fun escala(): Flow<List<EscalaDiaE>>
+    @Query("SELECT * FROM escala_anterior") fun escalaAnterior(): Flow<List<EscalaAnteriorE>>
     @Query("SELECT * FROM batida ORDER BY horario") fun batidas(): Flow<List<BatidaE>>
     @Query("SELECT * FROM abono ORDER BY data") fun abonos(): Flow<List<AbonoE>>
     @Query("SELECT * FROM config_violacao") fun violacoes(): Flow<List<ConfigViolacaoE>>
@@ -19,17 +20,23 @@ interface HorologiumDao {
     @Query("DELETE FROM abono WHERE data = :data") suspend fun excluirAbono(data: LocalDate)
 
     @Upsert suspend fun upsert(e: EscalaDiaE)
+    @Upsert suspend fun upsert(e: EscalaAnteriorE)
     @Upsert suspend fun upsert(b: BatidaE)
     @Upsert suspend fun upsert(a: AbonoE)
     @Upsert suspend fun upsert(v: ConfigViolacaoE)
     @Upsert suspend fun upsert(l: AvisoLidoE)
     @Upsert suspend fun upsert(c: ConfigAppE)
 
+    // D34: há dia realizado até [ate]? E a regra já guardada naquele dia não é trocada (devolve -1).
+    @Query("SELECT EXISTS(SELECT 1 FROM batida WHERE data_jornada <= :ate) OR EXISTS(SELECT 1 FROM abono WHERE data <= :ate)") suspend fun temUsoAte(ate: LocalDate): Boolean
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirSeNovo(e: EscalaAnteriorE): Long
+
     @Insert suspend fun enfileirar(f: FilaSync)
     @Query("SELECT * FROM fila_sync ORDER BY id") suspend fun fila(): List<FilaSync>
 
     // Sync (T7): leitura por chave da fila, união na restauração, fila.
     @Query("SELECT * FROM escala_dia WHERE dia_semana = :dia") suspend fun escalaDia(dia: Int): EscalaDiaE?
+    @Query("SELECT * FROM escala_anterior WHERE dia_semana = :dia AND ate = :ate") suspend fun escalaAnterior(dia: Int, ate: LocalDate): EscalaAnteriorE?
     @Query("SELECT * FROM abono WHERE data = :data") suspend fun abono(data: LocalDate): AbonoE?
     @Query("SELECT * FROM config_violacao WHERE tipo = :tipo") suspend fun violacao(tipo: String): ConfigViolacaoE?
     @Query("SELECT * FROM aviso_lido WHERE tipo = :tipo AND data_jornada = :data") suspend fun lido(tipo: String, data: LocalDate): AvisoLidoE?
@@ -48,6 +55,7 @@ interface HorologiumDao {
     @Query(
         "INSERT INTO fila_sync (tabela, chave, op) " +
             "SELECT 'escala_dia', CAST(dia_semana AS TEXT), 'UPSERT' FROM escala_dia " +
+            "UNION ALL SELECT 'escala_anterior', dia_semana || '|' || ate, 'UPSERT' FROM escala_anterior " +
             "UNION ALL SELECT 'batida', id, 'UPSERT' FROM batida " +
             "UNION ALL SELECT 'abono', data, 'UPSERT' FROM abono " +
             "UNION ALL SELECT 'config_violacao', tipo, 'UPSERT' FROM config_violacao " +

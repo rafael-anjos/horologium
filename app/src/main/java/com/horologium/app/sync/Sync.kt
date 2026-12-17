@@ -27,7 +27,7 @@ private const val PAGINA = 1000 // max-rows padrão do PostgREST no Supabase (co
 
 // Ordem estável (colunas da PK) para a paginação não pular nem repetir linhas.
 private val ORDEM = mapOf(
-    "escala_dia" to listOf("dia_semana"), "batida" to listOf("id"), "abono" to listOf("data"),
+    "escala_dia" to listOf("dia_semana"), "escala_anterior" to listOf("dia_semana", "ate"), "batida" to listOf("id"), "abono" to listOf("data"),
     "config_violacao" to listOf("tipo"), "aviso_lido" to listOf("data_jornada", "tipo"), "config_app" to listOf("user_id"),
 )
 
@@ -46,6 +46,7 @@ private fun chaveColunas(tabela: String, chave: String): Map<String, String> = w
     "batida" -> mapOf("id" to chave)
     "abono" -> mapOf("data" to chave)
     "escala_dia" -> mapOf("dia_semana" to chave)
+    "escala_anterior" -> chave.split("|").let { (d, a) -> mapOf("dia_semana" to d, "ate" to a) }
     "config_violacao" -> mapOf("tipo" to chave)
     "aviso_lido" -> chave.split("|").let { (t, d) -> mapOf("tipo" to t, "data_jornada" to d) }
     "config_app" -> emptyMap()
@@ -85,13 +86,16 @@ private suspend fun linhaLocal(dao: HorologiumDao, tabela: String, chave: String
     }
     "abono" -> dao.abono(LocalDate.parse(chave))?.let { mapOf("data" to it.data.toString(), "motivo" to it.motivo) }
     "escala_dia" -> dao.escalaDia(chave.toInt())?.let { mapOf("dia_semana" to it.diaSemana, "minutos_min" to it.minutosMin, "folga" to it.folga) }
+    "escala_anterior" -> chave.split("|").let { (d, a) -> dao.escalaAnterior(d.toInt(), LocalDate.parse(a)) }?.let {
+        mapOf("dia_semana" to it.diaSemana, "ate" to it.ate.toString(), "minutos_min" to it.minutosMin, "folga" to it.folga, "tolerancia_min" to it.toleranciaMin)
+    }
     "config_violacao" -> dao.violacao(chave)?.let { mapOf("tipo" to it.tipo.name, "limite_min" to it.limiteMin, "ativa" to it.ativa) }
     "aviso_lido" -> chave.split("|").let { (t, d) -> dao.lido(t, LocalDate.parse(d)) }?.let {
         mapOf("tipo" to it.tipo.name, "data_jornada" to it.dataJornada.toString())
     }
     "config_app" -> dao.configApp()?.let { // local id=1 vira a linha do user_id
         mapOf("periodo_modo" to it.periodoModo.name, "dia_ini" to it.diaIni, "dia_fim" to it.diaFim, "tema" to it.tema.name,
-            "paleta" to it.paleta.name)
+            "paleta" to it.paleta.name, "tolerancia_min" to it.toleranciaMin)
     }
     else -> error("Tabela desconhecida: $tabela")
 }?.mapValues { (_, v) ->
@@ -168,13 +172,17 @@ private suspend fun mesclar(db: AppDatabase, remoto: Remoto, userId: String, pux
         nuvem.getValue("escala_dia").filter { livre("escala_dia", it.s("dia_semana")) }.forEach {
             dao.upsert(EscalaDiaE(it.i("dia_semana"), it.i("minutos_min"), it.b("folga")))
         }
+        nuvem.getValue("escala_anterior").filter { livre("escala_anterior", "${it.s("dia_semana")}|${it.s("ate")}") }.forEach {
+            dao.upsert(EscalaAnteriorE(it.i("dia_semana"), LocalDate.parse(it.s("ate")), it.i("minutos_min"), it.b("folga"), it.i("tolerancia_min")))
+        }
         nuvem.getValue("config_violacao").filter { livre("config_violacao", it.s("tipo")) }.forEach {
             dao.upsert(ConfigViolacaoE(TipoViolacao.valueOf(it.s("tipo")), it.i("limite_min"), it.b("ativa")))
         }
         nuvem.getValue("config_app").firstOrNull()?.takeIf { livre("config_app", "1") }?.let {
             dao.upsert(ConfigAppE(1, PeriodoModo.valueOf(it.s("periodo_modo")), it.i("dia_ini"), it.i("dia_fim"), Tema.valueOf(it.s("tema")),
                 // Nuvem sem a 0003 ou valor de versão futura: cai na Lima em vez de quebrar o sync.
-                Paleta.entries.find { p -> p.name == it["paleta"]?.jsonPrimitive?.contentOrNull } ?: Paleta.LIMA))
+                Paleta.entries.find { p -> p.name == it["paleta"]?.jsonPrimitive?.contentOrNull } ?: Paleta.LIMA,
+                it["tolerancia_min"]?.jsonPrimitive?.intOrNull ?: 0))
         }
         if (!puxando) dao.enfileirarTudo()
     }
@@ -211,13 +219,13 @@ suspend fun limparESair(limpar: suspend () -> Unit, sair: suspend () -> Unit) = 
     sair()
 }
 
-/** D15: apaga o Room inteiro (6 tabelas + fila), grava o seed de novo e zera a flag, numa transação só. */
+/** D15: apaga o Room inteiro (7 tabelas + fila), grava o seed de novo e zera a flag, numa transação só. */
 // soComFilaVazia: o Sair checa na mesma transação, para nenhuma alteração não enviada sumir entre a checagem e a limpeza.
 suspend fun limparAparelho(db: AppDatabase, prefs: SharedPreferences, soComFilaVazia: Boolean = false) {
     db.withTransaction {
         if (soComFilaVazia) check(db.dao().fila().isEmpty()) { "Há alterações não enviadas" }
         val sql = db.openHelper.writableDatabase
-        listOf("escala_dia", "batida", "abono", "config_violacao", "aviso_lido", "config_app", "fila_sync").forEach { sql.execSQL("DELETE FROM $it") }
+        listOf("escala_dia", "escala_anterior", "batida", "abono", "config_violacao", "aviso_lido", "config_app", "fila_sync").forEach { sql.execSQL("DELETE FROM $it") }
         AppDatabase.semear(sql)
     }
     prefs.edit { remove(RESTAURADO) }

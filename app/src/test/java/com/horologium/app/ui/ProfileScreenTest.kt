@@ -91,6 +91,14 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun toleranciaSobeDe5Em5EPersiste() {
+        rule.onNodeWithText("Sem tolerância: todo minuto conta.").performScrollTo().assertExists()
+        rule.onNodeWithContentDescription("Aumentar tolerância").performScrollTo().performClick()
+        ate { dados().config.toleranciaMin == 5 }
+        rule.onNodeWithText("Passou de 5 min, a diferença conta inteira. Dias já realizados não mudam.").assertExists()
+    }
+
+    @Test
     fun paletaPersisteEFicaSelecionada() {
         rule.onNodeWithText("Lima").performScrollTo().assertIsSelected()
         rule.onNodeWithText("Marinho").performScrollTo().performClick()

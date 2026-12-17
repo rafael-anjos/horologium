@@ -23,6 +23,8 @@ app/src/main/java/com/horologium/app/
 app/src/test/  testes unitários e de UI (Robolectric)
 supabase/migrations/0001_init.sql   tabelas, CHECKs, RLS
 supabase/migrations/0002_excluir_conta.sql  RPC de exclusão de conta
+supabase/migrations/0003 e 0004     paletas
+supabase/migrations/0005_escala_anterior_tolerancia.sql  histórico da escala e tolerância
 supabase/tests/                     RLS e exclusão (PGlite)
 web/index.html, app.js, calculo.js, ceu.js  app web (calculo.js = port de Calculo.kt; ceu.js = constelação do acesso)
 web/tests/                          testes do cálculo e da constelação (node:test)
@@ -49,7 +51,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 
 ## Ligar a um projeto Supabase
 1. Crie um projeto em supabase.com.
-2. Aplique as migrations em ordem: cole `supabase/migrations/0001_init.sql` e depois `supabase/migrations/0002_excluir_conta.sql` no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
+2. Aplique as migrations em ordem: cole os arquivos de `supabase/migrations/`, de `0001` a `0005`, no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
 3. Em Project Settings → API copie a URL e a **anon key** (nunca a service_role) para o `local.properties`:
    ```
    SUPABASE_URL=https://<ref>.supabase.co

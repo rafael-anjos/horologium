@@ -2,6 +2,7 @@
 // D22: nada dinâmico entra por innerHTML. Tudo é montado por h()/textContent.
 import {
   montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
+  regraEm, regrasAGuardar,
 } from './calculo.js';
 import { criarCeu } from './ceu.js';
 
@@ -76,8 +77,8 @@ const ERRO_FUTURO = 'Horário ainda não chegou.';
 const ERRO_REDE = 'Não foi possível salvar. Verifique a conexão.';
 
 /* ---------- estado ---------- */
-const TABELAS = ['escala_dia', 'batida', 'abono', 'config_violacao', 'aviso_lido', 'config_app'];
-const CHAVE = { batida: ['id'], abono: ['data'], escala_dia: ['dia_semana'], config_violacao: ['tipo'], aviso_lido: ['tipo', 'data_jornada'], config_app: [] };
+const TABELAS = ['escala_dia', 'escala_anterior', 'batida', 'abono', 'config_violacao', 'aviso_lido', 'config_app'];
+const CHAVE = { batida: ['id'], abono: ['data'], escala_dia: ['dia_semana'], escala_anterior: ['dia_semana', 'ate'], config_violacao: ['tipo'], aviso_lido: ['tipo', 'data_jornada'], config_app: [] };
 const CONFLITO = t => t === 'batida' ? 'id' : ['user_id', ...CHAVE[t]].join(','); // igual ao Sync.kt
 let uid = null, email = '', L = null, d = null, hoje = agoraLocal().slice(0, 10);
 const ui = { aba: 'home', sel: null, busca: 'Mês', flt: 'Todos', hd: null, hm: null, ha: null, hi: null, hf: null };
@@ -186,8 +187,12 @@ async function abonar(data, motivo) {
   await gravar('abono', { data, motivo: motivo.trim() });
 }
 const removerAbono = data => apagar('abono', { data });
+/** D34: dias já realizados ficam com a regra de quando aconteceram. Grava antes da mudança: se falhar, nada muda. */
+const guardarRegras = dias => Promise.all(regrasAGuardar(dias, hoje, d).map(r => gravar('escala_anterior',
+  { dia_semana: r.diaSemana, ate: r.ate, minutos_min: r.minutosMin, folga: r.folga, tolerancia_min: r.toleranciaMin })));
 async function salvarEscala(e) {
   exigir(Number.isInteger(e.minutosMin) && e.minutosMin >= 0 && e.minutosMin <= 1440, 'Minutos devem ficar entre 0 e 1440');
+  await guardarRegras([e.diaSemana]);
   await gravar('escala_dia', { dia_semana: e.diaSemana, minutos_min: e.minutosMin, folga: e.folga });
 }
 async function salvarViolacao(v) {
@@ -197,7 +202,9 @@ async function salvarViolacao(v) {
 async function salvarConfig(c) {
   const ok = n => Number.isInteger(n) && n >= 1 && n <= 31;
   exigir(ok(c.diaIni) && ok(c.diaFim), 'Dia do período deve ficar entre 1 e 31');
-  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema, paleta: c.paleta });
+  exigir(Number.isInteger(c.toleranciaMin) && c.toleranciaMin >= 0 && c.toleranciaMin <= 60, 'Tolerância deve ficar entre 0 e 60 minutos');
+  if (c.toleranciaMin !== d.config.toleranciaMin) await guardarRegras([1, 2, 3, 4, 5, 6, 7]);
+  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema, paleta: c.paleta, tolerancia_min: c.toleranciaMin });
 }
 async function marcarLidos(lista) {
   // shortcut: um upsert por aviso, como o Android enfileira; mandar em lote se "Marcar todos" ficar lento.
@@ -392,7 +399,7 @@ function abrirDia(data, from) {
   const abrirForm = (edicao, abonando = false) => { erro.textContent = ''; est.edicao = edicao; est.abonando = abonando; folhaAtual(true); };
   abrirFolha(() => {
     const r = resumos({ inicio: data, fim: data }, hoje, d)[0], bs = r.batidas, prox = proximasBatidas(bs);
-    const abono = d.abonos.find(a => a.data === data), folga = d.escala.find(e => e.diaSemana === diaSemana(data))?.folga === true;
+    const abono = d.abonos.find(a => a.data === data), folga = regraEm(data, d)?.folga === true;
     const emAndamento = data === hoje && bs.length && !bs.some(b => b.tipo === 'FIM');
     const lim = t => d.violacoes.find(v => v.tipo === t).limiteMin;
     const chips = h('div', { class: 'row', style: 'flex-wrap:wrap' },
@@ -614,7 +621,11 @@ function renderPerfil() {
     h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
 
   $('#s-perfil').replaceChildren(h('h1', {}, 'Perfil'),
-    h('div', { class: 'card col', style: 'gap:4px' }, titulo('cal', 'Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala)),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('cal', 'Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala),
+      h('span', { class: 'cap' }, 'Mudanças valem daqui para a frente. Dias já realizados não mudam.')),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('clock', 'Tolerância', 'Diferença por dia que não conta como extra nem falta'),
+      h('div', { class: 'set' }, h('span', {}, 'Ignorar até'), passo('tol', 'tolerância', cfg.toleranciaMin + ' min', cfg.toleranciaMin, 0, 60, 5, v => salvarConfig({ ...cfg, toleranciaMin: v }))),
+      h('span', { class: 'cap' }, cfg.toleranciaMin ? `Passou de ${cfg.toleranciaMin} min, a diferença conta inteira. Dias já realizados não mudam.` : 'Sem tolerância: todo minuto conta.')),
     h('div', { class: 'card col', style: 'gap:4px' }, titulo('warn', 'Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
     h('div', { class: 'card col', style: 'gap:12px' }, titulo('hist', 'Período dos cards', 'Define os dados da tela inicial'),
       segBtns('Período dos cards', [['ULTIMOS_30', 'Últimos 30 dias'], ['CUSTOM', 'Personalizado']], cfg.periodoModo, v => salvarConfig({ ...cfg, periodoModo: v }), 'per'), ciclo),

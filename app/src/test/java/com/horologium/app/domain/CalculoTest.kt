@@ -46,7 +46,8 @@ class CalculoTest {
         esc: List<EscalaDia> = escala,
         vio: List<ConfigViolacao> = violacoes,
         config: ConfigApp = ConfigApp(),
-    ) = Dados(esc, batidas, abonos, vio, lidos, config)
+        anterior: List<RegraEscala> = emptyList(),
+    ) = Dados(esc, batidas, abonos, vio, lidos, config, anterior)
 
     private fun dia(data: LocalDate, hoje: LocalDate, d: Dados) =
         resumos(Periodo(data, data), hoje, d).single()
@@ -348,6 +349,28 @@ class CalculoTest {
     @Test fun avisos_naoLidosEmDataDecrescente() {
         val bs = inicioFim(seg, "08:00", "12:00") + inicioFim(ter, "08:00", "12:00")
         assertEquals(listOf(ter, seg), avisos(qua, dados(bs)).map { it.dataJornada })
+    }
+
+    // D34 e D35
+
+    @Test fun regraAnterior_valeAteODiaGuardado_depoisValeAAtual() {
+        val curta = RegraEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), seg.minusDays(7), 0)
+        val folga = RegraEscala(EscalaDia(DayOfWeek.MONDAY, 480, true), seg, 0)
+        val bs = listOf(seg.minusDays(7), seg, seg.plusDays(7)).flatMap { inicioFim(it, "08:00", "14:00") }
+        val d = dados(bs, anterior = listOf(folga, curta)) // fora de ordem de propósito
+        val hoje = seg.plusDays(9)
+        assertEquals(listOf(360, 0, 480), listOf(seg.minusDays(7), seg, seg.plusDays(7)).map { dia(it, hoje, d).metaMin })
+        assertEquals(listOf(0, 360, -120), listOf(seg.minusDays(7), seg, seg.plusDays(7)).map { dia(it, hoje, d).saldoMin })
+        assertEquals(EstadoDia.FOLGA, dia(seg, hoje, d).estado)
+    }
+
+    @Test fun tolerancia_ateOLimiteZera_acimaContaInteiro_semBatidaEFaltaCheia() {
+        val cfg = ConfigApp(toleranciaMin = 10)
+        fun saldo(f: String) = dia(ter, qua, dados(inicioFim(ter, "08:00", f), config = cfg)).saldoMin
+        assertEquals(listOf(0, 0, 11, -11), listOf("16:10", "15:50", "16:11", "15:49").map(::saldo))
+        assertEquals(EstadoDia.ZERO, dia(ter, qua, dados(inicioFim(ter, "08:00", "15:50"), config = cfg)).estado)
+        val curta = listOf(EscalaDia(DayOfWeek.TUESDAY, 5, false))
+        assertEquals(-5, dia(ter, qua, dados(inicioFim(seg, "08:00", "16:00"), esc = curta, config = cfg)).saldoMin)
     }
 
     @Test fun avisos_semFinalizarEExtra() {

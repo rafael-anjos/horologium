@@ -12,7 +12,7 @@ export const PADROES = Object.freeze({
     { tipo: 'ALMOCO_ABAIXO', limiteMin: 60, ativa: true },
     { tipo: 'EXTRA_ACIMA', limiteMin: 120, ativa: true },
   ],
-  config: { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA' },
+  config: { periodoModo: 'ULTIMOS_30', diaIni: 21, diaFim: 20, tema: 'SISTEMA', paleta: 'LIMA', toleranciaMin: 0 },
 })
 
 const utc = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10),
@@ -38,11 +38,12 @@ export function montarDados(linhas) {
   return {
     escala: PADROES.escala.map(e => escala.get(e.diaSemana) ?? { ...e }),
     // 19 chars para a comparação de texto valer: 'T08:00' ganha segundos, fração de segundo cai
+    escalaAnterior: linhas.escala_anterior.map(e => ({ diaSemana: e.dia_semana, ate: e.ate, minutosMin: e.minutos_min, folga: e.folga, toleranciaMin: e.tolerancia_min })),
     batidas: linhas.batida.map(b => ({ id: b.id, dataJornada: b.data_jornada, tipo: b.tipo, horario: b.horario.length === 16 ? b.horario + ':00' : b.horario.slice(0, 19), editada: b.editada })),
     abonos: linhas.abono.map(a => ({ data: a.data, motivo: a.motivo })),
     violacoes: PADROES.violacoes.map(v => vios.get(v.tipo) ?? { ...v }),
     lidos: new Set(linhas.aviso_lido.map(l => `${l.tipo}|${l.data_jornada}`)),
-    config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema, paleta: c.paleta ?? 'LIMA' } : { ...PADROES.config },
+    config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema, paleta: c.paleta ?? 'LIMA', toleranciaMin: c.tolerancia_min } : { ...PADROES.config },
   }
 }
 
@@ -73,28 +74,46 @@ export function sequenciaValida(batidas) {
   return prefixo && ord.every((b, i) => i === 0 || ord[i - 1].horario < b.horario)
 }
 
+/** D34: escala e tolerância que valiam em [data]: a regra guardada com o menor `ate` que ainda alcança o dia, ou a atual. */
+export function regraEm(data, d) {
+  const ds = diaSemana(data)
+  const antigas = d.escalaAnterior.filter(e => e.diaSemana === ds && e.ate >= data).sort((a, b) => a.ate < b.ate ? -1 : 1)
+  if (antigas.length) return antigas[0]
+  const atual = d.escala.find(e => e.diaSemana === ds)
+  return atual && { ...atual, toleranciaMin: d.config.toleranciaMin }
+}
+
+/** D34: regras a guardar antes de mudar a escala de [dias] ou a tolerância. Vazio sem dia realizado a proteger ou se a regra de antes de hoje já foi guardada. */
+export function regrasAGuardar(dias, hoje, d) {
+  const ate = d.batidas.some(b => b.dataJornada === hoje && b.tipo === FIM) ? hoje : somarDias(hoje, -1)
+  if (![...d.batidas.map(b => b.dataJornada), ...d.abonos.map(a => a.data)].some(x => x <= ate)) return []
+  return d.escala.filter(e => dias.includes(e.diaSemana) && !d.escalaAnterior.some(a => a.diaSemana === e.diaSemana && a.ate === ate))
+    .map(e => ({ ...e, ate, toleranciaMin: d.config.toleranciaMin }))
+}
+
 export function resumos(periodo, hoje, d) {
   const porDia = new Map()
   for (const b of d.batidas) porDia.set(b.dataJornada, [...(porDia.get(b.dataJornada) ?? []), b])
   const abonados = new Set(d.abonos.map(a => a.data))
   const inicioUso = [...d.batidas.map(b => b.dataJornada), ...abonados].sort()[0] ?? hoje
-  const escala = new Map(d.escala.map(e => [e.diaSemana, e]))
   const limites = new Map(d.violacoes.filter(v => v.ativa).map(v => [v.tipo, v.limiteMin]))
 
   const out = []
   for (let data = periodo.inicio; data <= periodo.fim; data = somarDias(data, 1)) {
     const bs = porHorario(porDia.get(data) ?? [])
-    const esc = escala.get(diaSemana(data))
+    const esc = regraEm(data, d)
     const folga = esc?.folga === true
     const meta = esc == null || folga ? 0 : esc.minutosMin
     const abono = abonados.has(data)
     const temFim = bs.some(b => b.tipo === FIM)
     const trab = trabalhadoMin(bs)
+    // D35: dentro da tolerância não é extra nem falta; acima dela conta inteiro. Dia sem batida é falta cheia.
+    const dif = bs.length > 0 && Math.abs(trab - meta) <= esc?.toleranciaMin ? 0 : trab - meta
     const saldo =
       data > hoje || data < inicioUso ? 0
         : data === hoje && !temFim ? 0 // D3
-          : abono ? Math.max(0, trab - meta) // D1
-            : trab - meta
+          : abono ? Math.max(0, dif) // D1
+            : dif
     const estado =
       data > hoje ? 'FUTURO'
         : data === hoje ? 'HOJE' // antes de ANTES_DO_USO: inicioUso pode ser futuro (abono lançado adiante)

@@ -94,6 +94,7 @@ O app é um relógio de ponto, então os botões são teclas. O movimento respon
 - **Abertura:** uma vez por entrada no app, os dias do período surgem em ordem e as barras da semana crescem.
 - **Trocar paleta ou tema:** na web, a cor nova se abre em círculo a partir do toque (View Transitions; sem suporte, troca direto). No Android a troca é direta.
 - **Folha e aviso** entram e saem com movimento.
+- **Onda do toque:** só em botões que a recortam (`overflow:hidden`). Solta, ela tem 680 px e alarga a página no celular.
 - D30 vale para tudo: com movimento reduzido na web, a tecla apertada só escurece.
 
 ## D32. Marca

@@ -3,6 +3,7 @@ package com.horologium.app.domain
 import com.horologium.app.domain.TipoBatida.*
 import java.time.*
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 private fun List<Batida>.hora(t: TipoBatida) = firstOrNull { it.tipo == t }?.horario
 private fun min(a: LocalDateTime?, b: LocalDateTime?) = if (a != null && b != null) ChronoUnit.MINUTES.between(a, b).toInt() else 0
@@ -39,26 +40,33 @@ fun sequenciaValida(batidas: List<Batida>): Boolean {
     return prefixo && ord.zipWithNext().all { (a, b) -> a.horario < b.horario }
 }
 
+/** D34: escala e tolerância que valiam em [data]: a regra guardada com o menor `ate` que ainda alcança o dia, ou a atual. */
+fun regraEm(data: LocalDate, d: Dados): RegraEscala? =
+    d.escalaAnterior.filter { it.escala.diaSemana == data.dayOfWeek && it.ate >= data }.minByOrNull { it.ate }
+        ?: d.escala.find { it.diaSemana == data.dayOfWeek }?.let { RegraEscala(it, LocalDate.MAX, d.config.toleranciaMin) }
+
 fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
     val porDia = d.batidas.groupBy { it.dataJornada }
     val abonados = d.abonos.map { it.data }.toSet()
     val inicioUso = (d.batidas.map { it.dataJornada } + abonados).minOrNull() ?: hoje
-    val escala = d.escala.associateBy { it.diaSemana }
     val limites = d.violacoes.filter { it.ativa }.associate { it.tipo to it.limiteMin }
 
     return generateSequence(periodo.inicio) { it.plusDays(1) }.takeWhile { it <= periodo.fim }.map { data ->
         val bs = porDia[data].orEmpty().sortedBy { it.horario }
-        val esc = escala[data.dayOfWeek]
+        val regra = regraEm(data, d)
+        val esc = regra?.escala
         val folga = esc?.folga == true
         val meta = if (esc == null || folga) 0 else esc.minutosMin
         val abono = data in abonados
         val temFim = bs.any { it.tipo == FIM }
         val trab = trabalhadoMin(bs)
+        // D35: dentro da tolerância não é extra nem falta; acima dela conta inteiro. Dia sem batida é falta cheia.
+        val dif = if (bs.isNotEmpty() && abs(trab - meta) <= (regra?.toleranciaMin ?: 0)) 0 else trab - meta
         val saldo = when {
             data > hoje || data < inicioUso -> 0
             data == hoje && !temFim -> 0 // D3
-            abono -> maxOf(0, trab - meta) // D1
-            else -> trab - meta
+            abono -> maxOf(0, dif) // D1
+            else -> dif
         }
         val estado = when {
             data > hoje -> EstadoDia.FUTURO

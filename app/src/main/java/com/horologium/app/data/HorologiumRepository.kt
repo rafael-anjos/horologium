@@ -18,6 +18,7 @@ class HorologiumRepository(private val db: AppDatabase) {
             Dados(e.map { it.toDomain() }, b.map { it.toDomain() }, a.map { Abono(it.data, it.motivo) },
                 v.map { it.toDomain() }, l.map { AvisoLido(it.tipo, it.dataJornada) }.toSet(), ConfigApp())
         }.combine(dao.config()) { d, c -> d.copy(config = c?.toDomain() ?: ConfigApp()) }
+            .combine(dao.escalaAnterior()) { d, r -> d.copy(escalaAnterior = r.map { it.toDomain() }) }
 
     suspend fun baterPonto(tipo: TipoBatida, agora: LocalDateTime = LocalDateTime.now()): Batida = db.withTransaction {
         val data = agora.toLocalDate() // shortcut: D11, jornada que cruza meia-noite só por lançamento retroativo; usar a jornada aberta mais recente se houver turno noturno
@@ -52,8 +53,9 @@ class HorologiumRepository(private val db: AppDatabase) {
         dao.enfileirar(FilaSync(tabela = "abono", chave = data.toString(), op = OpSync.DELETE))
     }
 
-    suspend fun salvarEscala(dia: EscalaDia) = db.withTransaction {
+    suspend fun salvarEscala(dia: EscalaDia, hoje: LocalDate = LocalDate.now()) = db.withTransaction {
         require(dia.minutosMin in 0..1440) { "Minutos devem ficar entre 0 e 1440" }
+        guardarRegras(listOf(dia.diaSemana.value), hoje)
         dao.upsert(dia.toEntity())
         dao.enfileirar(FilaSync(tabela = "escala_dia", chave = dia.diaSemana.value.toString(), op = OpSync.UPSERT))
     }
@@ -64,8 +66,10 @@ class HorologiumRepository(private val db: AppDatabase) {
         dao.enfileirar(FilaSync(tabela = "config_violacao", chave = c.tipo.name, op = OpSync.UPSERT))
     }
 
-    suspend fun salvarConfig(c: ConfigApp) = db.withTransaction {
+    suspend fun salvarConfig(c: ConfigApp, hoje: LocalDate = LocalDate.now()) = db.withTransaction {
         require(c.diaIni in 1..31 && c.diaFim in 1..31) { "Dia do período deve ficar entre 1 e 31" }
+        require(c.toleranciaMin in 0..60) { "Tolerância deve ficar entre 0 e 60 minutos" }
+        if (c.toleranciaMin != toleranciaAtual()) guardarRegras((1..7).toList(), hoje)
         dao.upsert(c.toEntity())
         dao.enfileirar(FilaSync(tabela = "config_app", chave = "1", op = OpSync.UPSERT))
     }
@@ -74,6 +78,19 @@ class HorologiumRepository(private val db: AppDatabase) {
         avisos.forEach {
             dao.upsert(AvisoLidoE(it.tipo, it.dataJornada))
             dao.enfileirar(FilaSync(tabela = "aviso_lido", chave = "${it.tipo.name}|${it.dataJornada}", op = OpSync.UPSERT))
+        }
+    }
+
+    private suspend fun toleranciaAtual() = dao.configApp()?.toleranciaMin ?: 0
+
+    /** D34: antes de mudar a escala ou a tolerância, guarda a regra atual para os dias já realizados. Só a primeira mudança do dia guarda. */
+    private suspend fun guardarRegras(dias: List<Int>, hoje: LocalDate) {
+        val ate = if (dao.batidasDoDia(hoje).any { it.tipo == TipoBatida.FIM }) hoje else hoje.minusDays(1)
+        if (!dao.temUsoAte(ate)) return
+        val tolerancia = toleranciaAtual()
+        dias.mapNotNull { dao.escalaDia(it) }.forEach {
+            if (dao.inserirSeNovo(EscalaAnteriorE(it.diaSemana, ate, it.minutosMin, it.folga, tolerancia)) != -1L)
+                dao.enfileirar(FilaSync(tabela = "escala_anterior", chave = "${it.diaSemana}|$ate", op = OpSync.UPSERT))
         }
     }
 

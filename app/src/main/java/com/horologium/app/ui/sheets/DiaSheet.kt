@@ -110,7 +110,7 @@ fun DiaSheet(
     val bs = r.batidas
     val proximas = remember(bs) { proximasBatidas(bs) }
     val abono = dados.abonos.firstOrNull { it.data == data }
-    val folga = dados.escala.firstOrNull { it.diaSemana == data.dayOfWeek }?.folga == true
+    val folga = regraEm(data, dados)?.escala?.folga == true
     var erro by remember { mutableStateOf<String?>(null) }
     var edicao by remember { mutableStateOf<Edicao?>(null) }
     var abonando by rememberSaveable { mutableStateOf(false) }

@@ -145,11 +145,27 @@ class SyncTest {
         assertEquals(420, d.escala.first { it.diaSemana == DayOfWeek.MONDAY }.minutosMin)
         assertEquals(ConfigViolacao(TipoViolacao.EXTRA_ACIMA, 30, false), d.violacoes.first { it.tipo == TipoViolacao.EXTRA_ACIMA })
         assertEquals(ConfigApp(PeriodoModo.CUSTOM, 1, 31, Tema.CLARO, Paleta.FLORESTA), d.config)
-        // 2 batidas + 2 abonos + 1 lido + 7 escala + 3 violações + 1 config
-        assertEquals(16, dao.fila().size)
+        // 2 batidas + 2 abonos + 1 lido + 7 escala + 1 escala anterior + 3 violações + 1 config
+        assertEquals(17, dao.fila().size)
         val f = Fake()
         assertTrue(processarFila(dao, f, uid))
-        assertEquals(16, f.chamadas.size)
+        assertEquals(17, f.chamadas.size)
+    }
+
+    /** D34: o histórico da escala e a tolerância vão para a nuvem e voltam iguais em outro aparelho. */
+    @Test fun escalaAnteriorEToleranciaVaoEVoltam() = runTest {
+        repo.lancarBatida(dia, INICIO, dia.atTime(8, 0))
+        repo.salvarConfig(ConfigApp(toleranciaMin = 15), hoje = dia.plusDays(1))
+        val antes = repo.dados.first()
+        val f = Fake()
+        assertTrue(processarFila(dao, f, uid))
+        assertEquals(7, f.chamadas.count { it == "UPSERT escala_anterior user_id,dia_semana,ate" })
+        limparAparelho(db, prefs)
+        assertTrue(repo.dados.first().escalaAnterior.isEmpty())
+        restaurar(db, Fake(nuvem = mapOf("escala_anterior" to f.linhas.filter { "ate" in it }, "config_app" to f.linhas.filter { "tema" in it })), uid)
+        val d = repo.dados.first()
+        assertEquals(antes.escalaAnterior.toSet(), d.escalaAnterior.toSet())
+        assertEquals(15, d.config.toleranciaMin)
     }
 
     @Test fun paletaAusenteNulaOuDesconhecidaNaNuvemViraLima() = runTest {
@@ -235,7 +251,7 @@ class SyncTest {
         assertEquals("rede", erro?.message)
         assertFalse(saiu)
         assertEquals(antes, repo.dados.first())
-        assertEquals(2, dao.fila().size)
+        assertEquals(3, dao.fila().size) // abono, regra antiga da segunda e a nova
         assertEquals(uid, prefs.getString("restaurado_uid", null))
 
         excluirContaELimpar({}, db, prefs) { saiu = true }

@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
-const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql', '0005_escala_anterior_tolerancia.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 // shortcut: stub mínimo do Supabase (auth.uid via GUC, roles, default privileges do schema public); validar no Supabase real antes de produção.
 const stubSupabase = `
@@ -25,6 +25,7 @@ const stubSupabase = `
 const tabelas = {
   batida: { cols: 'id, data_jornada, tipo, horario, editada', vals: "gen_random_uuid(), '2026-11-02', 'INICIO', '2026-11-02 08:00', false", set: 'editada = true' },
   escala_dia: { cols: 'dia_semana, minutos_min, folga', vals: '1, 480, false', set: 'folga = true' },
+  escala_anterior: { cols: 'dia_semana, ate, minutos_min, folga, tolerancia_min', vals: "1, '2026-11-02', 480, false, 0", set: 'minutos_min = 360' },
   abono: { cols: 'data, motivo', vals: "'2026-11-02', 'médico'", set: "motivo = 'x'" },
   config_violacao: { cols: 'tipo, limite_min, ativa', vals: "'ALMOCO_ACIMA', 120, true", set: 'limite_min = 90' },
   aviso_lido: { cols: 'tipo, data_jornada', vals: "'HORA_FALTA', '2026-11-02'", set: "data_jornada = '2026-11-03'" },
@@ -95,6 +96,8 @@ test('CHECKs rejeitam valores fora do contrato', async () => {
     "update config_app set dia_ini = 32",
     "update config_app set tema = 'AZUL'",
     "update config_app set paleta = 'ROSA'",
+    'update config_app set tolerancia_min = 61',
+    "insert into escala_anterior (dia_semana, ate, minutos_min, folga, tolerancia_min) values (1, '2026-11-03', 1441, false, 0)",
   ];
   for (const sql of ruins) await assert.rejects(como('authenticated', A, sql), /check constraint/, sql);
 });

@@ -15,6 +15,16 @@ data class EscalaDiaE(
     val folga: Boolean,
 )
 
+// D34: regra que valeu até `ate`, inclusive.
+@Entity(tableName = "escala_anterior", primaryKeys = ["dia_semana", "ate"])
+data class EscalaAnteriorE(
+    @ColumnInfo(name = "dia_semana") val diaSemana: Int,
+    val ate: LocalDate,
+    @ColumnInfo(name = "minutos_min") val minutosMin: Int,
+    val folga: Boolean,
+    @ColumnInfo(name = "tolerancia_min") val toleranciaMin: Int,
+)
+
 @Entity(tableName = "batida", indices = [Index("data_jornada")])
 data class BatidaE(
     @PrimaryKey val id: String,
@@ -42,6 +52,7 @@ data class ConfigAppE(
     @ColumnInfo(name = "dia_fim") val diaFim: Int,
     val tema: Tema,
     val paleta: Paleta,
+    @ColumnInfo(name = "tolerancia_min") val toleranciaMin: Int,
 )
 
 enum class OpSync { UPSERT, DELETE }
@@ -58,8 +69,9 @@ class Conversores {
 
 fun EscalaDiaE.toDomain() = EscalaDia(DayOfWeek.of(diaSemana), minutosMin, folga)
 fun EscalaDia.toEntity() = EscalaDiaE(diaSemana.value, minutosMin, folga)
+fun EscalaAnteriorE.toDomain() = RegraEscala(EscalaDia(DayOfWeek.of(diaSemana), minutosMin, folga), ate, toleranciaMin)
 fun BatidaE.toDomain() = Batida(id, dataJornada, tipo, horario, editada)
 fun Batida.toEntity() = BatidaE(id, dataJornada, tipo, horario, editada)
 fun ConfigViolacaoE.toDomain() = ConfigViolacao(tipo, limiteMin, ativa)
-fun ConfigAppE.toDomain() = ConfigApp(periodoModo, diaIni, diaFim, tema, paleta)
-fun ConfigApp.toEntity() = ConfigAppE(periodoModo = periodoModo, diaIni = diaIni, diaFim = diaFim, tema = tema, paleta = paleta)
+fun ConfigAppE.toDomain() = ConfigApp(periodoModo, diaIni, diaFim, tema, paleta, toleranciaMin)
+fun ConfigApp.toEntity() = ConfigAppE(periodoModo = periodoModo, diaIni = diaIni, diaFim = diaFim, tema = tema, paleta = paleta, toleranciaMin = toleranciaMin)
