@@ -18,15 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.horologium.app.HorologiumApplication
 import com.horologium.app.sync.enfileirarSync
+import com.horologium.app.ui.Botao
+import com.horologium.app.ui.IcUser
 import com.horologium.app.ui.card
-import com.horologium.app.ui.login.BotaoPrimario
-import com.horologium.app.ui.login.BotaoSecundario
 import com.horologium.app.ui.theme.Horologium
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -76,15 +75,14 @@ internal fun ContaConteudo(email: String, pendentes: Int?, sair: suspend () -> U
         dismissButton = { TextButton({ confirmar = false }) { Text("Cancelar", color = c.ink) } },
     )
     Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Conta", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { heading() })
-        Text(email, style = MaterialTheme.typography.bodySmall, color = c.muted)
+        TituloCard(IcUser, "Conta", email)
         if (aguardar) {
             Text("Aguarde o envio das alterações antes de sair", style = MaterialTheme.typography.bodySmall, color = c.warnT,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            BotaoPrimario("Tentar de novo", onClick = tentar)
+            Botao("Tentar de novo", null, Modifier.fillMaxWidth(), onClick = tentar)
         }
         // Decisão (b): sair só com a fila vazia (contagem conhecida e 0), senão alterações não enviadas se perdem na limpeza (D15).
-        BotaoSecundario("Sair", !excluindo) {
+        Botao("Sair", null, Modifier.fillMaxWidth(), suave = true, habilitado = !excluindo) {
             aguardar = pendentes != 0
             if (!aguardar) scope.launch {
                 try {
@@ -96,7 +94,7 @@ internal fun ContaConteudo(email: String, pendentes: Int?, sair: suspend () -> U
                 }
             }
         }
-        BotaoSecundario(if (excluindo) "Excluindo conta…" else "Excluir conta", !excluindo) { confirmar = true }
+        Botao(if (excluindo) "Excluindo conta…" else "Excluir conta", null, Modifier.fillMaxWidth(), perigo = true, habilitado = !excluindo) { confirmar = true }
         erro?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = c.badT, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }

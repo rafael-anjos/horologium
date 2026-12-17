@@ -26,13 +26,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.horologium.app.domain.*
+import com.horologium.app.ui.Botao
+import com.horologium.app.ui.IcChr
+import com.horologium.app.ui.IcMinus
+import com.horologium.app.ui.Selo
 import com.horologium.app.ui.Sheet
 import com.horologium.app.ui.fm
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.theme.Horologium
 import java.time.LocalDate
-import com.horologium.app.ui.IcChr
-import com.horologium.app.ui.IcMinus
 
 /** Título e detalhe de inboxOv(): "Almoço acima de 2h00" / "Jornada de 03/11 · 2h25 de almoço". */
 internal fun textoAviso(a: Aviso, d: Dados): Pair<String, String> {
@@ -89,12 +91,12 @@ fun AvisosSheet(
                         },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        IconeCirculo(icone.first, icone.second)
+                        Selo(icone.first, icone.second, 40.dp)
                         Column(Modifier.weight(1f)) {
                             Text(t)
                             Text(s, style = MaterialTheme.typography.bodySmall, color = c.muted)
                         }
-                        if (!a.lido) Box(Modifier.size(10.dp).clip(CircleShape).background(c.info).semantics { contentDescription = "não lido" })
+                        if (!a.lido) Box(Modifier.size(10.dp).clip(CircleShape).background(c.accT).semantics { contentDescription = "não lido" })
                         Icon(IcChr, null, tint = c.muted, modifier = Modifier.size(20.dp))
                     }
                 }

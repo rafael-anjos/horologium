@@ -2,7 +2,6 @@ package com.horologium.app.ui.sheets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,6 +39,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.horologium.app.domain.*
 import com.horologium.app.domain.TipoBatida.*
+import com.horologium.app.ui.Botao
+import com.horologium.app.ui.Chip
+import com.horologium.app.ui.IcFlag
+import com.horologium.app.ui.IcFood
+import com.horologium.app.ui.IcPlay
+import com.horologium.app.ui.IcPlus
+import com.horologium.app.ui.IcRet
+import com.horologium.app.ui.Selo
 import com.horologium.app.ui.fm
 import com.horologium.app.ui.hhmm
 import com.horologium.app.ui.mes
@@ -47,12 +55,6 @@ import com.horologium.app.ui.theme.Horologium
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import com.horologium.app.ui.Chip
-import com.horologium.app.ui.IcPlay
-import com.horologium.app.ui.IcFood
-import com.horologium.app.ui.IcFlag
-import com.horologium.app.ui.IcRet
-import com.horologium.app.ui.IcPlus
 
 internal const val ERRO_ORDEM = "Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes."
 internal const val ERRO_FUTURO = "Horário ainda não chegou."
@@ -152,7 +154,7 @@ fun DiaSheet(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp)).background(if (editando) c.soft else Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconeCirculo(iconeBatida(b.tipo), c.ink)
+                    Selo(iconeBatida(b.tipo), tam = 40.dp)
                     Column(Modifier.weight(1f)) {
                         Text(nomeBatida(b.tipo))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -162,7 +164,7 @@ fun DiaSheet(
                     }
                     Text(hhmm(b.horario))
                     IconButton({ erro = null; abonando = false; edicao = Edicao.Corrigir(b) }, Modifier.size(48.dp)) {
-                        Icon(IcPen, "Corrigir ${nomeBatida(b.tipo)}, ${hhmm(b.horario)}", tint = c.muted, modifier = Modifier.size(20.dp))
+                        Icon(IcPen, "Corrigir ${nomeBatida(b.tipo)}, ${hhmm(b.horario)}", tint = c.accT, modifier = Modifier.size(20.dp))
                     }
                 }
             }

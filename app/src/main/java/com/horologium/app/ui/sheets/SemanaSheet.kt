@@ -75,7 +75,7 @@ fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
                         // 10h = barra cheia (110dp, como 8h12 no protótipo)
                         Box(
                             Modifier.width(26.dp).height((110f * r.trabalhadoMin / 600).coerceIn(4f, 110f).dp).clip(RoundedCornerShape(7.dp))
-                                .background(if (r.data == hoje) c.barnow else c.bar),
+                                .background(if (r.data == hoje) c.pri else c.bar),
                         )
                     }
                     Text("${"DSTQQSS"[i]}", style = MaterialTheme.typography.bodySmall)

@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
-const migration = ['0001_init.sql', '0003_paleta.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 // shortcut: stub mínimo do Supabase (auth.uid via GUC, roles, default privileges do schema public); validar no Supabase real antes de produção.
 const stubSupabase = `
@@ -28,7 +28,7 @@ const tabelas = {
   abono: { cols: 'data, motivo', vals: "'2026-11-02', 'médico'", set: "motivo = 'x'" },
   config_violacao: { cols: 'tipo, limite_min, ativa', vals: "'ALMOCO_ACIMA', 120, true", set: 'limite_min = 90' },
   aviso_lido: { cols: 'tipo, data_jornada', vals: "'HORA_FALTA', '2026-11-02'", set: "data_jornada = '2026-11-03'" },
-  config_app: { cols: 'periodo_modo, dia_ini, dia_fim, tema, paleta', vals: "'ULTIMOS_30', 21, 20, 'SISTEMA', 'MARINHO'", set: "paleta = 'FLORESTA'" },
+  config_app: { cols: 'periodo_modo, dia_ini, dia_fim, tema, paleta', vals: "'ULTIMOS_30', 21, 20, 'SISTEMA', 'MARINHO'", set: "paleta = 'COBALTO'" },
 };
 
 let db;

@@ -2,27 +2,16 @@ package com.horologium.app.ui.sheets
 
 import android.os.Build
 import android.view.WindowManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -31,19 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
+import com.horologium.app.ui.BotaoIcone
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.traco
 
@@ -99,37 +82,9 @@ internal fun Cabecalho(titulo: String, subtitulo: String, fechar: () -> Unit) {
             Text(titulo, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text(subtitulo, style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
-        IconButton(fechar, Modifier.size(48.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = c.soft)) {
-            Icon(IcX, "Fechar", tint = c.ink, modifier = Modifier.size(20.dp))
-        }
+        BotaoIcone(IcX, "Fechar", onClick = fechar)
     }
 }
-
-/** .btn / .btn.soft do protótipo. */
-@Composable
-internal fun Botao(texto: String, icone: ImageVector?, modifier: Modifier = Modifier, suave: Boolean = false, habilitado: Boolean = true, onClick: () -> Unit) {
-    val c = Horologium.colors
-    val fg = (if (suave) c.ink else c.onpri).copy(alpha = if (habilitado) 1f else .5f)
-    Row(
-        modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(25.dp)).background(if (suave) c.soft else c.pri)
-            .then(if (habilitado) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) { disabled(); role = Role.Button })
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icone?.let { Icon(it, null, tint = fg, modifier = Modifier.size(20.dp)) }
-        // Em 360dp "Lançar batida" não cabia e a quebra escondia "batida": sem quebra, encolhe até 12sp.
-        BasicText(texto, style = MaterialTheme.typography.labelLarge.copy(color = fg), maxLines = 1, softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
-    }
-}
-
-/** .ic do protótipo: ícone decorativo em círculo suave. */
-@Composable
-internal fun IconeCirculo(icone: ImageVector, cor: Color) = Row(
-    Modifier.size(40.dp).clip(CircleShape).background(Horologium.colors.soft),
-    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-) { Icon(icone, null, tint = cor, modifier = Modifier.size(20.dp)) }
 
 /** "Quarta", "Sábado" (WD do protótipo, sem "-feira"). */
 internal fun diaCurto(d: java.time.DayOfWeek) = com.horologium.app.ui.nomeDia(d).substringBefore("-")

@@ -1,7 +1,19 @@
 package com.horologium.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -19,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -39,20 +52,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horologium.app.HorologiumApplication
 import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
-import com.horologium.app.ui.login.GateLogin
 import com.horologium.app.ui.history.HistoryScreen
 import com.horologium.app.ui.home.HomeScreen
+import com.horologium.app.ui.login.GateLogin
 import com.horologium.app.ui.profile.ProfileScreen
 import com.horologium.app.ui.sheets.AvisosSheet
 import com.horologium.app.ui.sheets.DiaSheet
@@ -77,8 +90,8 @@ internal fun traco(nome: String, vararg d: String) = ImageVector.Builder(nome, 2
 
 private enum class Aba(val rotulo: String, val icone: ImageVector) {
     INICIO("Início", traco("bars", "M5 20V11M12 20V4M19 20v-6")),
-    HISTORICO("Histórico", traco("hist", "M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5", "M12 7v5l3 2")),
-    PERFIL("Perfil", traco("user", "M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0", "M4 21a8 8 0 0 1 16 0")),
+    HISTORICO("Histórico", IcHist),
+    PERFIL("Perfil", IcUser),
 }
 
 @Composable
@@ -93,6 +106,7 @@ fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA, paleta: Pa
 internal fun Telas(vm: HorologiumViewModel) {
     var aba by rememberSaveable { mutableStateOf(Aba.INICIO) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var abertura by remember { mutableStateOf(true) } // D31: a sequência de abertura roda só na entrada no app
     val abrir: (Sheet) -> Unit = { sheet = it }
     val dados by vm.dados.collectAsStateWithLifecycle()
     val hoje by vm.hoje.collectAsStateWithLifecycle()
@@ -101,18 +115,23 @@ internal fun Telas(vm: HorologiumViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { NavPilula(aba) { aba = it } },
-        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = { NavPilula(aba) { aba = it; abertura = false } },
+        snackbarHost = {
+            val c = Horologium.colors
+            SnackbarHost(snack) { Snackbar(it, shape = CardShape, containerColor = c.acc, contentColor = c.onacc, actionColor = c.onacc) }
+        },
     ) { inner ->
         Box(
             Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner),
             contentAlignment = Alignment.TopCenter,
         ) {
             Box(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-                when (aba) {
-                    Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abrir)
-                    Aba.HISTORICO -> HistoryScreen(dados, hoje, abrir)
-                    Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig)
+                AnimatedContent(aba, transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 40 }) togetherWith fadeOut(tween(90)) }, label = "aba") {
+                    when (it) {
+                        Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abertura, abrir)
+                        Aba.HISTORICO -> HistoryScreen(dados, hoje, abrir)
+                        Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig)
+                    }
                 }
             }
         }
@@ -140,22 +159,25 @@ private fun NavPilula(atual: Aba, onSelect: (Aba) -> Unit) {
             Row(Modifier.padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Aba.entries.forEach { a ->
                     val ativa = a == atual
+                    val toque = remember { MutableInteractionSource() }
                     Row(
                         Modifier
                             .heightIn(min = 48.dp)
                             .widthIn(min = 56.dp)
                             .clip(CircleShape)
-                            .background(if (ativa) c.soft else Color.Transparent)
-                            .selectable(selected = ativa, role = Role.Tab) { onSelect(a) }
+                            .background(animateColorAsState(if (ativa) c.pri else c.surface, label = "fundo").value)
+                            .selectable(ativa, toque, LocalIndication.current, role = Role.Tab) { onSelect(a) }
                             // Depois do selectable para manter o clique; limpa o Text filho (TalkBack não repete o rótulo).
                             .clearAndSetSemantics { contentDescription = a.rotulo; selected = ativa; role = Role.Tab }
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        val cor = if (ativa) c.ink else c.muted
-                        Icon(a.icone, contentDescription = null, tint = cor, modifier = Modifier.size(20.dp))
-                        if (ativa) Text(a.rotulo, color = cor, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        val cor by animateColorAsState(if (ativa) c.onpri else c.muted, label = "cor")
+                        Icon(a.icone, contentDescription = null, tint = cor, modifier = Modifier.encolhe(pressao(toque), .25f).size(20.dp))
+                        AnimatedVisibility(ativa, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                            Text(a.rotulo, Modifier.padding(start = 8.dp), color = cor, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
                     }
                 }
             }

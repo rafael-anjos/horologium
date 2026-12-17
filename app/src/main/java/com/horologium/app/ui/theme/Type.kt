@@ -30,7 +30,7 @@ val HorologiumTypography = Typography(
     bodyLarge = corpo.copy(fontSize = 15.sp, lineHeight = 20.sp),        // body 15px/1.35
     bodyMedium = corpo.copy(fontSize = 13.sp, lineHeight = 18.sp),       // .lbl
     bodySmall = corpo.copy(fontSize = 12.sp, lineHeight = 16.sp),        // .cap, .chip
-    labelLarge = corpo.copy(fontSize = 15.sp, lineHeight = 20.sp),       // .btn
+    labelLarge = corpo.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), // .btn
     labelMedium = corpo.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), // .nav .lb
     labelSmall = corpo.copy(fontSize = 12.sp, lineHeight = 16.sp),
 )

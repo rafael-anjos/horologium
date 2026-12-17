@@ -206,11 +206,20 @@ async function marcarLidos(lista) {
 /* ---------- render ---------- */
 // D29: o login abre com a última paleta e tema usados neste aparelho. Valores fora da lista caem no padrão (Lima, sistema).
 const VISUAL = 'horologium.visual';
+// Cores de cada paleta (principal, secundária, destaque), como em docs/visual.md D27.
+const PALETAS = [
+  ['LIMA', 'Lima', ['#161917', '#FFFFFF', '#E4FF4A']], ['MARINHO', 'Marinho', ['#14213D', '#FAF3E3', '#FF6F59']], ['FLORESTA', 'Floresta', ['#1F3D2B', '#EADFC8', '#7C3AED']],
+  ['OCEANO', 'Oceano', ['#0B3C49', '#DCEDEC', '#FFC93C']], ['VINHO', 'Vinho', ['#4A1130', '#F8E4EB', '#6CCBFF']], ['COBALTO', 'Cobalto', ['#1B2CC1', '#E2E7FB', '#FF5DA2']],
+];
+const sistemaEscuro = matchMedia('(prefers-color-scheme: dark)'), semMovimento = matchMedia('(prefers-reduced-motion: reduce)');
+let visual = {};
 function aplicarVisual(tema, paleta) {
+  visual = { tema, paleta };
   const r = document.documentElement.dataset;
-  if (tema === 'CLARO' || tema === 'ESCURO') r.theme = tema === 'ESCURO' ? 'dark' : 'light'; else delete r.theme;
-  if (paleta === 'MARINHO' || paleta === 'FLORESTA') r.paleta = paleta; else delete r.paleta;
+  r.theme = tema === 'ESCURO' || (tema !== 'CLARO' && sistemaEscuro.matches) ? 'dark' : 'light';
+  r.paleta = PALETAS.some(p => p[0] === paleta) ? paleta : 'LIMA';
 }
+sistemaEscuro.addEventListener('change', () => aplicarVisual(visual.tema, visual.paleta));
 function visualSalvo() {
   try { const v = JSON.parse(localStorage.getItem(VISUAL)) || {}; aplicarVisual(v.tema, v.paleta); } catch { aplicarVisual(); }
 }
@@ -219,7 +228,9 @@ function atualizar() {
   if (!L) return;
   d = montarDados(L);
   const { tema, paleta } = d.config;
-  aplicarVisual(tema, paleta);
+  // D31: com o app já na tela, a cor nova se abre a partir do toque.
+  const trocou = !$('#app').hidden && (tema !== visual.tema || paleta !== visual.paleta);
+  if (trocou && document.startViewTransition && !semMovimento.matches) document.startViewTransition(() => aplicarVisual(tema, paleta)); else aplicarVisual(tema, paleta);
   try { localStorage.setItem(VISUAL, JSON.stringify({ tema, paleta })); } catch { /* sem storage: o login só não lembra a paleta */ }
   renderHome();
   if (ui.aba === 'hist') renderHist();
@@ -227,6 +238,15 @@ function atualizar() {
   if (folhaAtual) folhaAtual(true);
 }
 const card = (cls, ...kids) => h('div', { class: 'card ' + cls }, ...kids);
+const selo = (icone, cls = '') => h('span', { class: 'ic p ' + cls }, icone);
+const antes = {}; // última posição de cada segmentado: o marcador desliza de lá para a nova
+/** Trilho de opções exclusivas. [ops] = [[valor, texto]]; [aoEscolher] recebe valor e id do botão. */
+function segmentado(rot, ops, atual, pref, aoEscolher) {
+  const i = ops.findIndex(([v]) => v === atual), de = antes[pref] ?? i;
+  antes[pref] = i;
+  return h('div', { class: 'seg', role: 'group', 'aria-label': rot, style: `--n:${ops.length};--i:${i};--de:${de}` },
+    ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === atual), id: pref + v, on: { click: () => v !== atual && aoEscolher(v, pref + v) } }, t)));
+}
 const chip = (texto, cls = '', style) => h('span', { class: 'chip ' + cls, style }, texto);
 
 function renderHome() {
@@ -240,15 +260,16 @@ function renderHome() {
     const [txt, icone, suave] = { INICIO: ['Iniciar expediente', 'play'], SAIDA_ALMOCO: ['Intervalo', 'food', true], RETORNO: ['Retorno', 'ret'], FIM: ['Finalizar', 'flag'] }[tipo];
     return h('button', { class: 'btn' + (suave ? ' soft' : ''), on: { click: () => bater(tipo) } }, ic(icone), txt);
   };
-  const botoes = encerrada ? h('button', { class: 'btn soft', disabled: true }, 'Jornada encerrada') : h('div', { class: 'row', style: 'width:100%' }, prox.map(botao));
+  const botoes = encerrada ? h('button', { class: 'btn soft', disabled: true }, 'Jornada encerrada') : h('div', { class: 'row' + (pop ? ' troca' : ''), style: 'width:100%' }, prox.map(botao));
 
   let tl = null;
   if (bs.length) {
-    const nos = bs.map((b, k) => h('span', { class: 'tn' + (pop && k === bs.length - 1 ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${hhmm(b.horario)}` }, h('i'), h('b', {}, hhmm(b.horario))));
+    const nova = k => pop && k === bs.length - 1;
+    const nos = bs.map((b, k) => h('span', { class: 'tn' + (nova(k) ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${hhmm(b.horario)}` }, h('i'), h('b', {}, hhmm(b.horario))));
     if (!encerrada) nos.push(h('span', { class: 'tn p', role: 'img', 'aria-label': 'Próxima batida ainda não registrada' }, h('i')));
-    tl = h('div', { class: 'tl', role: 'group', 'aria-label': 'Linha do tempo da jornada' }, nos.flatMap((n, k) => k ? [h('span', { class: 'ln' + (!encerrada && k === nos.length - 1 ? ' d' : '') }), n] : [n]));
+    tl = h('div', { class: 'tl', role: 'group', 'aria-label': 'Linha do tempo da jornada' }, nos.flatMap((n, k) => k ? [h('span', { class: 'ln' + (!encerrada && k === nos.length - 1 ? ' d' : nova(k) ? ' nova' : '') }), n] : [n]));
   }
-  const hojeCard = card('col', h('div', { class: 'row sb', style: 'align-items:flex-start' },
+  const hojeCard = card('col hero', h('div', { class: 'row sb', style: 'align-items:flex-start' },
     h('div', { class: 'col' }, h('span', { class: 'muted' }, nomeDia(hoje)), h('span', { class: 'time', id: 'now' }), h('span', { class: 'muted' }, `${dia(hoje)} de ${mes(hoje)} de ${anoN(hoje)}`)),
     h('div', { class: 'col', style: 'align-items:flex-end;text-align:right;gap:2px' },
       h('span', { id: 'wkt', class: 'n20' }, fm(vivo)), h('span', { class: 'cap' }, 'trabalhadas hoje'),
@@ -257,11 +278,11 @@ function renderHome() {
   hojeCard.style.gap = '14px';
 
   const p = periodo(d.config, hoje), dias = resumos(p, hoje, d), rp = resumoPeriodo(dias);
-  const stat = (i, v, l) => card('stat', icf(i), h('b', {}, v), h('span', { class: 'lbl muted' }, l));
+  const stat = (i, v, l, cls = '') => card('stat ' + cls, selo(icf(i)), h('b', {}, v), h('span', { class: 'lbl muted' }, l));
   const titulo = d.config.periodoModo === 'ULTIMOS_30' ? 'Últimos 30 dias' : `${curta(p.inicio)} – ${curta(p.fim)}`;
   const peek = h('p', { class: 'cap', id: 'peek', 'aria-live': 'polite' }, 'Toque num dia para ver os detalhes');
-  const pills = dias.map(r => {
-    const e = h('button', { class: `pill ${PILULA[r.estado]}${r.data === ui.sel ? ' sel' : ''}`, 'data-dia': r.data, 'aria-label': `Dia ${dia(r.data)} de ${mes(r.data)}: ${TEXTO_ESTADO[r.estado]}` }, h('i'));
+  const pills = dias.map((r, k) => {
+    const e = h('button', { class: `pill ${PILULA[r.estado]}${r.data === ui.sel ? ' sel' : ''}`, 'data-dia': r.data, style: '--k:' + k, 'aria-label': `Dia ${dia(r.data)} de ${mes(r.data)}: ${TEXTO_ESTADO[r.estado]}` }, h('i'));
     const ver = () => {
       ui.sel = r.data;
       document.querySelectorAll('.pill.sel').forEach(x => x.classList.remove('sel')); e.classList.add('sel');
@@ -284,14 +305,14 @@ function renderHome() {
   const viol = nl.filter(a => VIOLACOES.includes(a.tipo)).length, falta = nl.filter(a => a.tipo === 'HORA_FALTA').length, semFim = nl.filter(a => a.tipo === 'SEM_FINALIZAR').length;
   const mini = (i, n) => h('span', { class: 'mini' }, icf(i), String(n));
   const avisosCard = h('button', { class: 'card', 'aria-label': `Avisos: ${pl(nl.length, 'não lido', 'não lidos')}, ${pl(viol, 'violação', 'violações')}, ${pl(falta, 'hora falta', 'horas falta')}, ${semFim} sem finalizar`, on: { click: e => abrirAvisos(e.currentTarget) } },
-    h('span', { class: 'row lbl' }, icf('inbox'), ' Avisos'),
+    h('span', { class: 'row lbl' }, selo(icf('inbox')), 'Avisos'),
     h('span', { class: 'col' }, h('span', { class: 'cap' }, 'notificações'), h('span', { class: 'n20' }, String(nl.length))),
-    h('span', { class: 'row', style: 'gap:6px' }, mini('warn', viol), mini('minus', falta), mini('clock', semFim)),
-    h('span', { class: 'btn sm', style: 'margin-top:auto' }, 'Ver todos'));
+    h('span', { class: 'row', style: 'gap:4px' }, mini('warn', viol), mini('minus', falta), mini('clock', semFim)),
+    h('span', { class: 'btn soft sm', style: 'margin-top:auto;flex:none' }, 'Ver todos'));
 
   const sem = semana(), horas = sem.reduce((a, r) => a + r.trabalhadoMin, 0), saldo = sem.reduce((a, r) => a + r.saldoMin, 0);
   const semanaCard = h('button', { class: 'card', 'aria-label': `Esta semana: ${fm(horas)} trabalhadas, saldo ${sg(saldo)}`, on: { click: e => abrirSemana(e.currentTarget) } },
-    h('span', { class: 'row lbl' }, icf('cal'), ' Esta semana'),
+    h('span', { class: 'row lbl' }, selo(icf('cal')), 'Esta semana'),
     h('span', { class: 'col' }, h('span', { class: 'cap' }, 'horas trabalhadas'),
       h('span', { class: 'row sb', style: 'align-items:baseline' }, h('span', { class: 'n20' }, fm(horas)),
         h('span', { class: 'cap', style: saldo ? `color:var(--${saldo < 0 ? 'badT' : 'okT'})` : null }, sg(saldo)))),
@@ -299,7 +320,7 @@ function renderHome() {
       r.trabalhadoMin > 0 && h('span', { class: 'b', style: `height:${Math.min(36, Math.max(4, 36 * r.trabalhadoMin / 600))}px` }), 'DSTQQSS'[i]))));
 
   $('#s-home').replaceChildren(hojeCard,
-    h('div', { class: 'stats' }, stat('clock', sg(rp.saldoMin), 'saldo'), stat('cal', String(rp.diasTrabalhados), 'dias trabalhados'), stat('warn', String(rp.violacoes), 'violações')),
+    h('div', { class: 'stats' }, stat('clock', sg(rp.saldoMin), 'saldo', 'dest'), stat('cal', String(rp.diasTrabalhados), 'dias trabalhados'), stat('warn', String(rp.violacoes), 'violações')),
     periodoCard, h('div', { class: 'two' }, avisosCard, semanaCard));
   tick();
 }
@@ -308,7 +329,7 @@ function tick() {
   if (!d) return;
   const agora = agoraLocal();
   if (agora.slice(0, 10) !== hoje) { hoje = agora.slice(0, 10); return atualizar(); } // virou o dia
-  const n = $('#now'); if (n) n.textContent = hhmm(agora);
+  const n = $('#now'), hm = hhmm(agora); if (n && n.textContent !== hm) n.replaceChildren(hm.slice(0, 2), h('span', { class: 'dp' }, ':'), hm.slice(3));
   const vivo = trabalhadoAoVivoMin(doDia(hoje), agora);
   const w = $('#wkt'); if (w) w.textContent = fm(vivo);
 }
@@ -343,7 +364,7 @@ function abrirFolha(montar, from) {
   };
   if (!folhaAtual) { opener = from || document.activeElement; travaY = scrollY; document.documentElement.classList.add('trava'); }
   folhaAtual = pintar;
-  sh.style.animation = sh.style.transform = sh.style.transition = '';
+  sh.style.transform = sh.style.transition = '';
   $('#app').inert = $('#nav').inert = true;
   $('#ov').classList.add('on');
   pintar(false);
@@ -379,7 +400,7 @@ function abrirDia(data, from) {
       h('span', { class: 'col', style: 'flex:1' }, h('span', {}, NOME_BATIDA[b.tipo]),
         h('span', { class: 'row', style: 'gap:6px' }, h('span', { class: 'cap' }, `${k + 1}ª batida`), b.editada && chip('editada'))),
       h('span', {}, hhmm(b.horario)),
-      h('button', { class: 'ib', style: 'background:none', 'aria-label': `Corrigir ${NOME_BATIDA[b.tipo]}, ${hhmm(b.horario)}`, 'data-foco': 'pen' + b.id, on: { click: () => { abrirForm({ b }); focarEdicao(); } } }, ic('pen', 'muted'))))
+      h('button', { class: 'ib nu', 'aria-label': `Corrigir ${NOME_BATIDA[b.tipo]}, ${hhmm(b.horario)}`, 'data-foco': 'pen' + b.id, on: { click: () => { abrirForm({ b }); focarEdicao(); } } }, ic('pen'))))
       : [h('p', { class: 'muted', style: 'padding:12px 0' }, folga ? 'Dia de folga na escala.' : abono ? 'Dia abonado.' : 'Nenhuma batida neste dia.')];
 
     let edicao = null;
@@ -463,8 +484,8 @@ function abrirAvisos(from) {
           const [t, s] = textoAviso(a);
           return h('button', {
             on: { click: async () => { if (!a.lido && !(await rodar(() => marcarLidos([a])))) return; fecharFolha(); abrirDia(a.dataJornada, from); } },
-          }, h('span', { class: 'ic', style: `color:var(${c})` }, ic(icone)), h('span', { class: 'col', style: 'flex:1' }, h('span', {}, t), h('span', { class: 'cap' }, s)),
-          !a.lido && h('span', { style: 'width:10px;height:10px;border-radius:50%;background:var(--info);flex:none', role: 'img', 'aria-label': 'não lido' }), ic('chr', 'muted'));
+          }, h('span', { class: 'ic s', style: `color:var(${c})` }, ic(icone)), h('span', { class: 'col', style: 'flex:1' }, h('span', {}, t), h('span', { class: 'cap' }, s)),
+          !a.lido && h('span', { style: 'width:10px;height:10px;border-radius:50%;background:var(--accT);flex:none', role: 'img', 'aria-label': 'não lido' }), ic('chr', 'muted'));
         }))];
       }),
       lista.length > 0 && h('button', { class: 'btn soft', disabled: !nl.length, 'data-foco': 'todos', on: { click: () => rodar(() => marcarLidos(nl)).then(ok => ok && toast('Avisos marcados como lidos')) } }, ic('ok'), 'Marcar todos como lidos'),
@@ -510,9 +531,9 @@ document.addEventListener('keydown', e => {
 $('#ov').addEventListener('click', e => { if (e.target.id === 'ov') fecharFolha(); });
 (() => {
   const sh = $('#sheet'); let y = null, dy = 0;
-  sh.addEventListener('pointerdown', e => { if (!e.target.closest('.grab')) return; y = e.clientY; dy = 0; sh.style.transition = 'none'; sh.style.animation = 'none'; sh.setPointerCapture(e.pointerId); });
+  sh.addEventListener('pointerdown', e => { if (!e.target.closest('.grab')) return; y = e.clientY; dy = 0; sh.style.transition = 'none'; sh.setPointerCapture(e.pointerId); });
   sh.addEventListener('pointermove', e => { if (y === null) return; dy = Math.max(0, e.clientY - y); sh.style.transform = 'translateY(' + dy + 'px)'; });
-  const fim = () => { if (y === null) return; y = null; if (dy > 90) fecharFolha(); else { sh.style.transition = 'transform .18s ease-out'; sh.style.transform = ''; } };
+  const fim = () => { if (y === null) return; y = null; sh.style.transition = ''; if (dy > 90) fecharFolha(); else { sh.style.transition = 'transform .3s var(--mola),translate .22s ease-in'; sh.style.transform = ''; } };
   sh.addEventListener('pointerup', fim); sh.addEventListener('pointercancel', fim);
 })();
 
@@ -533,8 +554,7 @@ function renderHist() {
   const somaMes = n => { const t = y * 12 + (m - 1) + n; ui.hm = `${Math.floor(t / 12)}-${p2(t % 12 + 1)}`; };
   const ctl = { Dia: () => campo('Data', 'hd'), Período: () => h('div', { class: 'row', style: 'align-items:flex-end' }, campo('Data inicial', 'hi'), campo('Data final', 'hf', ui.hi)),
     Ano: () => setas(String(ui.ha), () => ui.ha--, () => ui.ha++), Mês: () => setas(`${MF[m - 1][0].toUpperCase() + MF[m - 1].slice(1)} de ${y}`, () => somaMes(-1), () => somaMes(1)) }[ui.busca]();
-  const seg = (rot, opcoes, atual, k, cls) => h('div', { class: cls === 'fchip' ? 'row' : 'seg', style: cls === 'fchip' ? 'gap:8px;padding-bottom:6px;flex-wrap:wrap' : null, role: 'group', 'aria-label': rot },
-    opcoes.map(t => h('button', { class: cls, 'aria-pressed': String(t === atual), id: `h-${k}-${t}`, on: { click: () => { ui[k] = t; renderHist(); $(`#h-${k}-${t}`).focus(); } } }, t)));
+  const seg = (rot, opcoes, k) => segmentado(rot, opcoes.map(t => [t, t]), ui[k], `h-${k}-`, (v, id) => { ui[k] = v; renderHist(); document.getElementById(id).focus(); });
 
   const linha = r => {
     const bs = r.batidas, temFim = bs.some(x => x.tipo === 'FIM'), aberta = r.estado === 'HOJE' && bs.length && !temFim;
@@ -545,16 +565,16 @@ function renderHist() {
       : hhmm(bs[0].horario) + (bs.length > 1 ? ` – ${hhmm(bs[bs.length - 1].horario)}` : '') + ' · falta o fim';
     const c = r.estado === 'HOJE' && !temFim ? 'hoje' : r.saldoMin === 0 && r.estado === 'FOLGA' ? 'folga' : r.saldoMin === 0 && r.estado === 'ABONO' ? 'abono' : sg(r.saldoMin);
     return h('button', { 'data-dia': r.data, on: { click: e => abrirDia(r.data, e.currentTarget) } },
-      h('span', { class: 'dt' }, String(dia(r.data)), h('small', {}, tres(r.data))),
+      h('span', { class: 'dt' + (r.data === hoje ? ' h' : '') }, String(dia(r.data)), h('small', {}, tres(r.data))),
       h('span', { class: 'col', style: 'flex:1' }, h('span', {}, titulo), h('span', { class: 'cap' }, det)), chip(c, cor(r.saldoMin)), ic('chr', 'muted'));
   };
   $('#s-hist').replaceChildren(h('h1', {}, 'Histórico'),
     h('div', { class: 'card col', style: 'gap:12px;padding:16px' }, h('span', { class: 'lbl muted' }, 'Consultar dias trabalhados'),
-      seg('Tipo de busca', ['Dia', 'Mês', 'Ano', 'Período'], ui.busca, 'busca', ''), ctl,
+      seg('Tipo de busca', ['Dia', 'Mês', 'Ano', 'Período'], 'busca'), ctl,
       h('div', { class: 'row', style: 'flex-wrap:wrap' }, chip(rp.diasTrabalhados === 1 ? '1 dia trabalhado' : `${rp.diasTrabalhados} dias trabalhados`),
         chip(`${sg(rp.saldoMin)} de saldo`, cor(rp.saldoMin)), chip(rp.violacoes === 1 ? '1 violação' : `${rp.violacoes} violações`, rp.violacoes ? 'warn' : ''))),
     h('div', { class: 'card' }, h('div', { class: 'row sb', style: 'padding-bottom:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Resultados'), h('span', { class: 'cap' }, 'toque para abrir o dia')),
-      seg('Filtrar resultados', ['Todos', 'Extras', 'Faltas'], ui.flt, 'flt', 'fchip'),
+      seg('Filtrar resultados', ['Todos', 'Extras', 'Faltas'], 'flt'),
       lista.length ? h('div', { class: 'list' }, lista.map(linha)) : h('p', { class: 'cap' }, 'Nenhum dia neste filtro.')));
 }
 
@@ -565,7 +585,7 @@ function renderPerfil() {
     h('button', { class: 'ib', 'aria-label': 'Diminuir ' + nome, id: id + '-', disabled: valor <= min, on: { click: () => mudar(id + '-', () => salvar(Math.max(min, valor - delta))) } }, ic('minus')),
     h('b', { 'aria-live': 'polite' }, texto),
     h('button', { class: 'ib', 'aria-label': 'Aumentar ' + nome, id: id + '+', disabled: valor >= max, on: { click: () => mudar(id + '+', () => salvar(Math.min(max, valor + delta))) } }, ic('plus')));
-  const titulo = (t, s) => [h('h2', { class: 'lbl', style: 'font-weight:500' }, t), s && h('span', { class: 'cap', style: 'padding-bottom:8px' }, s)];
+  const titulo = (i, t, s) => h('div', { class: 'row', style: 'gap:10px;padding-bottom:8px' }, selo(ic(i)), h('div', { class: 'col' }, h('h2', { class: 'lbl', style: 'font-weight:700' }, t), s && h('span', { class: 'cap' }, s)));
 
   const escala = [...d.escala].sort((a, b) => a.diaSemana - b.diaSemana).map(e => {
     const nome = DIAS[e.diaSemana - 1].split('-')[0], id = 'esc' + e.diaSemana;
@@ -578,35 +598,32 @@ function renderPerfil() {
   const viol = VIOLACOES.map(t => d.violacoes.find(v => v.tipo === t)).map(v =>
     h('div', { class: 'set' }, h('span', {}, ROTULO_VIOLACAO[v.tipo]), passo('vio' + v.tipo, 'limite de ' + ROTULO_VIOLACAO[v.tipo].toLowerCase(), fm(v.limiteMin), v.limiteMin, 0, 1440, 15, x => salvarViolacao({ ...v, limiteMin: x })))); // ativa fica como está (D12)
   const p = periodo(cfg, hoje), atual = `Período atual: ${curta(p.inicio)} – ${curta(p.fim)}`;
-  const segBtns = (rot, ops, atualV, onSel, pref) => h('div', { class: 'seg', role: 'group', 'aria-label': rot },
-    ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === atualV), id: pref + v, on: { click: () => v !== atualV && mudar(pref + v, () => onSel(v)) } }, t)));
+  const segBtns = (rot, ops, atualV, onSel, pref) => segmentado(rot, ops, atualV, pref, (v, id) => mudar(id, () => onSel(v)));
   const ciclo = cfg.periodoModo === 'CUSTOM' ? [
     h('div', { class: 'set' }, h('span', {}, 'Começa no dia'), passo('dini', 'dia de início do período', 'dia ' + cfg.diaIni, cfg.diaIni, 1, 31, 1, v => salvarConfig({ ...cfg, diaIni: v }))),
     h('div', { class: 'set' }, h('span', {}, 'Termina no dia'), passo('dfim', 'dia de fim do período', 'dia ' + cfg.diaFim, cfg.diaFim, 1, 31, 1, v => salvarConfig({ ...cfg, diaFim: v }))),
     h('span', { class: 'cap' }, `${atual}. Quando chegar o dia ${cfg.diaIni}, o app muda sozinho para o novo período.`)] : [h('span', { class: 'cap' }, atual)];
-  const escuro = cfg.tema === 'SISTEMA' ? matchMedia('(prefers-color-scheme: dark)').matches : cfg.tema === 'ESCURO';
+  const escuro = cfg.tema === 'SISTEMA' ? sistemaEscuro.matches : cfg.tema === 'ESCURO';
 
   const erroConta = h('p', { class: 'erro', 'aria-live': 'polite' });
-  const conta = h('div', { class: 'card col', style: 'gap:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Conta'), h('span', { class: 'cap' }, email),
+  const conta = h('div', { class: 'card col', style: 'gap:8px' }, titulo('user', 'Conta', email),
     h('button', { class: 'btn soft', on: { click: () => sb.auth.signOut({ scope: 'local' }) } }, 'Sair'),
     h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
 
   $('#s-perfil').replaceChildren(h('h1', {}, 'Perfil'),
-    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala)),
-    h('div', { class: 'card col', style: 'gap:4px' }, titulo('Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
-    h('div', { class: 'card col', style: 'gap:12px' }, h('span', { class: 'col' }, titulo('Período dos cards', 'Define os dados da tela inicial')),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('cal', 'Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala)),
+    h('div', { class: 'card col', style: 'gap:4px' }, titulo('warn', 'Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
+    h('div', { class: 'card col', style: 'gap:12px' }, titulo('hist', 'Período dos cards', 'Define os dados da tela inicial'),
       segBtns('Período dos cards', [['ULTIMOS_30', 'Últimos 30 dias'], ['CUSTOM', 'Personalizado']], cfg.periodoModo, v => salvarConfig({ ...cfg, periodoModo: v }), 'per'), ciclo),
-    h('div', { class: 'card col', style: 'gap:12px' }, titulo('Tema'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema'),
+    h('div', { class: 'card col', style: 'gap:12px' }, titulo('tema', 'Tema', 'Aparência do app neste e nos outros aparelhos'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema'),
       h('span', { class: 'cap', id: 'pal-t' }, 'Paleta'), paletas(cfg)),
     conta);
 }
-// Cores de cada paleta (principal, secundária, destaque), como em docs/visual.md D27.
-const PALETAS = [['LIMA', 'Lima', ['#161917', '#FFFFFF', '#E4FF4A']], ['MARINHO', 'Marinho', ['#14213D', '#FAF3E3', '#FF6F59']], ['FLORESTA', 'Floresta', ['#1F3D2B', '#EADFC8', '#7C3AED']]];
 /** Grupo de rádio (APG): Tab entra na opção marcada, setas movem e escolhem. */
 function paletas(cfg) {
   const escolher = v => v !== cfg.paleta && mudar('pal' + v, () => salvarConfig({ ...cfg, paleta: v }));
   return h('div', { class: 'pals', role: 'radiogroup', 'aria-labelledby': 'pal-t' }, PALETAS.map(([v, nome, cores], i) => h('button', {
-    role: 'radio', 'aria-checked': String(v === cfg.paleta), tabindex: v === cfg.paleta ? '0' : '-1', id: 'pal' + v,
+    role: 'radio', 'aria-checked': String(v === cfg.paleta), tabindex: v === cfg.paleta ? '0' : '-1', id: 'pal' + v, style: cores.map((c, n) => `--c${n + 1}:${c}`).join(';'),
     on: {
       click: () => escolher(v),
       keydown: e => {
@@ -617,15 +634,23 @@ function paletas(cfg) {
         document.getElementById('pal' + nv).focus(); escolher(nv);
       },
     },
-  }, h('span', { class: 'dots', 'aria-hidden': 'true' }, cores.map(c => h('i', { style: 'background:' + c }))), nome)));
+  }, nome, h('i', { 'aria-hidden': 'true' }))));
 }
 /** Salva e devolve o foco ao mesmo controle depois do redesenho. */
-async function mudar(id, fn) { await rodar(fn); const e = document.getElementById(id); if (e && !e.disabled) e.focus(); }
+async function mudar(id, fn) {
+  const ok = await rodar(fn), e = document.getElementById(id);
+  if (!e) return;
+  if (!e.disabled) e.focus();
+  if (!ok) return;
+  // O redesenho troca os nós: o valor novo entra pelo lado do botão usado e a chave desliza da posição anterior.
+  if (e.matches('.sw')) e.classList.add('virou');
+  e.parentElement.matches('.step') && $('b', e.parentElement).classList.add(id.endsWith('+') ? 'mais' : 'menos');
+}
 
 function confirmarExclusao(from, erroConta) {
   abrirFolha(() => {
     const erro = h('p', { class: 'erro', 'aria-live': 'polite' });
-    const btn = h('button', { class: 'btn perigo', style: 'background:var(--bad);color:var(--onpri)' }, 'Excluir');
+    const btn = h('button', { class: 'btn perigo' }, 'Excluir');
     btn.addEventListener('click', async () => {
       btn.disabled = true; btn.textContent = 'Excluindo conta…';
       const { error } = await sb.rpc('excluir_conta');
@@ -638,6 +663,28 @@ function confirmarExclusao(from, erroConta) {
       h('div', { class: 'acoes' }, h('button', { class: 'btn soft', 'data-close': true, on: { click: fecharFolha } }, 'Cancelar'), btn)];
   }, from);
 }
+
+/* ---------- toque (D31) ---------- */
+let tecla = null, desde = 0;
+function apertar(b, x, y) {
+  soltar();
+  tecla = b; desde = performance.now();
+  b.style.setProperty('--x', x + 'px'); b.style.setProperty('--y', y + 'px');
+  b.classList.remove('onda'); void b.offsetWidth; // reinicia a onda em toques seguidos
+  b.classList.add('ap', 'onda');
+}
+// Segura a tecla embaixo por 110 ms: num toque rápido, :active some antes de alguém ver.
+function soltar() { const b = tecla; tecla = null; b && setTimeout(() => b !== tecla && b.classList.remove('ap'), Math.max(0, 110 - (performance.now() - desde))); }
+document.addEventListener('pointerdown', e => {
+  const s = document.documentElement.style; s.setProperty('--vx', e.clientX + 'px'); s.setProperty('--vy', e.clientY + 'px');
+  const b = e.target.closest('button'), r = b && b.getBoundingClientRect();
+  if (b && !b.disabled) apertar(b, e.clientX - r.left, e.clientY - r.top);
+});
+document.addEventListener('keydown', e => {
+  const b = (e.key === 'Enter' || e.key === ' ') && !e.repeat && e.target.closest('button'), r = b && b.getBoundingClientRect();
+  if (b) apertar(b, r.width / 2, r.height / 2);
+});
+['pointerup', 'pointercancel', 'keyup'].forEach(ev => document.addEventListener(ev, soltar));
 
 /* ---------- abas ---------- */
 document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => {
@@ -741,7 +788,9 @@ async function entrou(s) {
   tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true;
   try {
     await carregar();
-    if (u === uid) tela('app'); // senão, outro entrou() já cuida da conta nova
+    if (u !== uid) return; // outro entrou() já cuida da conta nova
+    tela('app');
+    $('#s-home').classList.add('abre'); setTimeout(() => $('#s-home').classList.remove('abre'), 1500); // D31: só na entrada, não a cada redesenho
   } catch (e) {
     if (u !== uid) return; // a sessão caiu durante o carregamento: o SIGNED_OUT já mostrou o login
     $('#e-msg').textContent = 'Não foi possível baixar seus dados. Verifique a conexão e tente de novo.';

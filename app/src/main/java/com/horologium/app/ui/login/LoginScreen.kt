@@ -10,50 +10,31 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import com.horologium.app.ui.faseInfinita
-import com.horologium.app.ui.traco
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,6 +45,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -73,10 +69,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.horologium.app.sync.FalhaRestauracao
-import kotlinx.coroutines.flow.Flow
+import com.horologium.app.ui.Botao
 import com.horologium.app.ui.card
+import com.horologium.app.ui.faseInfinita
 import com.horologium.app.ui.theme.Horologium
+import com.horologium.app.ui.traco
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /** D14: sem sessão só o login é composto ([app] fica fora da árvore, o TalkBack não alcança a Home); sessão carregando = só o fundo. */
@@ -207,7 +206,7 @@ fun LoginScreen(
                         Enviado()
                         Text("Verifique seu e-mail", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                         Text(enviado, style = MaterialTheme.typography.bodyMedium)
-                        BotaoPrimario("Voltar para o login") { ir(Modo.LOGIN) }
+                        Botao("Voltar para o login", null, Modifier.fillMaxWidth()) { ir(Modo.LOGIN) }
                         return@Column
                     }
                     val cadastro = m == Modo.CADASTRO
@@ -235,12 +234,12 @@ fun LoginScreen(
                         Text(it, color = c.badT, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
-                    tentar?.let { BotaoPrimario("Tentar de novo", !carregando, it) }
+                    tentar?.let { Botao("Tentar de novo", null, Modifier.fillMaxWidth(), habilitado = !carregando, onClick = it) }
                     if (cadastro) {
-                        BotaoPrimario("Cadastrar", !carregando, doCadastrar)
+                        Botao("Cadastrar", null, Modifier.fillMaxWidth(), habilitado = !carregando, onClick = doCadastrar)
                         LinkTexto("Já tenho conta: entrar", !carregando) { ir(Modo.LOGIN) }
                     } else {
-                        BotaoPrimario("Entrar", !carregando, doEntrar)
+                        Botao("Entrar", null, Modifier.fillMaxWidth(), habilitado = !carregando, onClick = doEntrar)
                         LinkTexto("Esqueci a senha", !carregando) {
                             if ('@' !in email) invalidar(Campo.EMAIL, "Informe o e-mail para redefinir a senha.")
                             else rodar("Não foi possível enviar o link. Verifique a conexão e tente de novo.") {
@@ -249,7 +248,7 @@ fun LoginScreen(
                                 ir(Modo.ENVIADO)
                             }
                         }
-                        BotaoSecundario("Criar conta", !carregando) { ir(Modo.CADASTRO) }
+                        Botao("Criar conta", null, Modifier.fillMaxWidth(), suave = true, habilitado = !carregando) { ir(Modo.CADASTRO) }
                     }
                 } }
             }
@@ -312,23 +311,4 @@ private fun LinkTexto(texto: String, habilitado: Boolean, onClick: () -> Unit) {
     TextButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = habilitado) {
         Text(texto, color = if (habilitado) c.muted else c.muted.copy(alpha = 0.38f), style = MaterialTheme.typography.bodyMedium)
     }
-}
-
-/** Botão preto do protótipo (amarelo no escuro), alvo ≥ 48dp. */
-@Composable
-internal fun BotaoPrimario(texto: String, habilitado: Boolean = true, onClick: () -> Unit) {
-    val c = Horologium.colors
-    Button(
-        onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = habilitado, shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = c.pri, contentColor = c.onpri),
-    ) { Text(texto, style = MaterialTheme.typography.bodyMedium) }
-}
-
-@Composable
-internal fun BotaoSecundario(texto: String, habilitado: Boolean = true, onClick: () -> Unit) {
-    val c = Horologium.colors
-    Button(
-        onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = habilitado, shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = c.soft, contentColor = c.ink),
-    ) { Text(texto, style = MaterialTheme.typography.bodyMedium) }
 }

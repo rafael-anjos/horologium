@@ -152,18 +152,18 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
                     Text("Resultados", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { heading() })
                     Text("toque para abrir o dia", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 }
-                Segmentado("Filtrar resultados", Filtro.entries.map { it to it.rotulo }, filtro, chips = true) { filtro = it }
+                Segmentado("Filtrar resultados", Filtro.entries.map { it to it.rotulo }, filtro) { filtro = it }
                 if (lista.isEmpty()) Text("Nenhum dia neste filtro.", style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
         }
         itemsIndexed(lista, key = { _, r -> r.data.toEpochDay() }, contentType = { _, _ -> "dia" }) { i, r ->
-            LinhaDia(r, ultima = i == lista.lastIndex) { abrir(Sheet.Dia(r.data)) }
+            LinhaDia(r, r.data == hoje, ultima = i == lista.lastIndex) { abrir(Sheet.Dia(r.data)) }
         }
     }
 }
 
 @Composable
-private fun LinhaDia(r: ResumoDia, ultima: Boolean, onClick: () -> Unit) {
+private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -> Unit) {
     val c = Horologium.colors
     val bs = r.batidas
     val temFim = bs.any { it.tipo == TipoBatida.FIM }
@@ -199,7 +199,10 @@ private fun LinhaDia(r: ResumoDia, ultima: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.width(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.width(48.dp).clip(RoundedCornerShape(14.dp)).background(if (hoje) c.tint else c.soft).padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text("${r.data.dayOfMonth}", style = fd20, textAlign = TextAlign.Center)
             Text(nomeDia(r.data.dayOfWeek).take(3).lowercase(), style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
