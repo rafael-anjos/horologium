@@ -40,7 +40,7 @@ fun sequenciaValida(batidas: List<Batida>): Boolean {
     return prefixo && ord.zipWithNext().all { (a, b) -> a.horario < b.horario }
 }
 
-private val LIMITE_JORNADA = Duration.ofHours(16)
+internal val LIMITE_JORNADA = Duration.ofHours(16)
 
 /** D38: o "hoje" do app. É ontem enquanto a jornada de ontem está aberta há menos de 16 h e hoje não tem batida. */
 fun jornadaAtual(agora: LocalDateTime, batidas: List<Batida>): LocalDate {

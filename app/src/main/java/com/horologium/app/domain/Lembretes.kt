@@ -15,24 +15,34 @@ data class PrefsLembretes(val inicio: Boolean = false, val retorno: Boolean = fa
     val algum get() = inicio || retorno || fim
 }
 
-/** D39: o próximo lembrete depois de [agora], ou null. Só vale o que cai com a jornada dele ainda sendo a atual (D38). */
+/** D39: o próximo lembrete depois de [agora], ou null. */
 fun proximoLembrete(agora: LocalDateTime, d: Dados, p: PrefsLembretes): Lembrete? {
     val hoje = jornadaAtual(agora, d.batidas)
-    val dias = resumos(Periodo(hoje, hoje.plusDays(366)), hoje, d)
-    val atual = dias.first()
-    val ultima = atual.batidas.lastOrNull()?.horario
-    val proximas = proximasBatidas(atual.batidas)
-    fun vale(dia: LocalDate, quando: LocalDateTime) = quando > agora && jornadaAtual(quando, d.batidas) == dia
+    return resumos(Periodo(hoje, hoje.plusDays(366)), hoje, d).firstNotNullOfOrNull { r -> lembreteDe(r, d, p)?.takeIf { it.quando > agora } }
+}
 
-    val inicio = if (!p.inicio) null else dias.asSequence()
-        .filter { r -> r.metaMin > 0 && d.abonos.none { it.data == r.data } && r.batidas.none { it.tipo == TipoBatida.INICIO } }
-        .map { it.data to it.data.atTime(p.horaInicio) }.firstOrNull { (dia, quando) -> vale(dia, quando) }?.second
-    val retorno = ultima?.plusMinutes(p.intervaloMin.toLong())?.takeIf { p.retorno && TipoBatida.RETORNO in proximas }
-    // Com FIM entre as próximas, a jornada está contando desde a última batida.
-    val fim = ultima?.plusMinutes((atual.metaMin - atual.trabalhadoMin).toLong())?.takeIf { p.fim && atual.metaMin > 0 && TipoBatida.FIM in proximas }
-    return listOfNotNull(
-        inicio?.let { Lembrete(TipoLembrete.INICIO, it) },
-        retorno?.let { Lembrete(TipoLembrete.RETORNO, it) }?.takeIf { vale(hoje, it.quando) },
-        fim?.let { Lembrete(TipoLembrete.FIM, it) }?.takeIf { vale(hoje, it.quando) },
-    ).minByOrNull { it.quando }
+/** D39: o lembrete que a jornada em andamento pede, com o horário já passado ou não, ou null. */
+fun lembreteDaJornada(agora: LocalDateTime, d: Dados, p: PrefsLembretes): Lembrete? {
+    val hoje = jornadaAtual(agora, d.batidas)
+    return lembreteDe(resumos(Periodo(hoje, hoje), hoje, d).single(), d, p)
+}
+
+/** O estado da jornada pede no máximo um lembrete por vez. Só vale o que cai com ela ainda sendo a atual (D38). */
+private fun lembreteDe(r: ResumoDia, d: Dados, p: PrefsLembretes): Lembrete? {
+    val ultima = r.batidas.lastOrNull()?.horario
+    val proximas = proximasBatidas(r.batidas)
+    return when {
+        r.batidas.none { it.tipo == TipoBatida.INICIO } ->
+            if (p.inicio && r.metaMin > 0 && d.abonos.none { it.data == r.data }) Lembrete(TipoLembrete.INICIO, r.data.atTime(p.horaInicio)) else null
+        TipoBatida.RETORNO in proximas -> if (p.retorno) Lembrete(TipoLembrete.RETORNO, ultima!!.plusMinutes(p.intervaloMin.toLong())) else null
+        // Com FIM entre as próximas, a jornada está contando desde a última batida.
+        TipoBatida.FIM in proximas -> if (p.fim && r.metaMin > 0) Lembrete(TipoLembrete.FIM, ultima!!.plusMinutes((r.metaMin - r.trabalhadoMin).toLong())) else null
+        else -> null
+    }?.takeIf { jornadaAtual(it.quando, d.batidas) == r.data }
+}
+
+/** Quando a jornada aberta de [dia] deixa de ser a atual (D38), se nada mais for batido. */
+fun fimDaJornada(dia: LocalDate, batidas: List<Batida>): LocalDateTime {
+    val inicio = batidas.find { it.dataJornada == dia && it.tipo == TipoBatida.INICIO }?.horario
+    return listOfNotNull(dia.plusDays(1).atStartOfDay(), inicio?.plus(LIMITE_JORNADA)).max()
 }

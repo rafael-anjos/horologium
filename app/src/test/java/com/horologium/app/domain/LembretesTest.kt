@@ -151,4 +151,24 @@ class LembretesTest {
         assertEquals(inicio(ter.atTime(8, 0)), proximoLembrete(seg.atTime(13, 0), emIntervalo, todos)) // retorno perdido não volta
         assertEquals(fim(seg.atTime(16, 0)), proximoLembrete(seg.atTime(9, 0), dados(jornada(seg, seg.atTime(8, 0))), todos))
     }
+
+    // o da jornada em andamento, mesmo vencido
+
+    @Test fun daJornada_continuaValendoDepoisDoHorarioAteABatidaOuOFimDaJornada() {
+        assertEquals(inicio(seg.atTime(8, 0)), lembreteDaJornada(seg.atTime(23, 59), dados(), todos))
+        assertEquals(inicio(ter.atTime(8, 0)), lembreteDaJornada(ter.atTime(0, 0), dados(), todos))
+        assertNull(lembreteDaJornada(seg.atTime(9, 30), dados(abonos = listOf(seg)), todos))
+        val emIntervalo = jornada(seg, seg.atTime(20, 0), seg.atTime(23, 30))
+        assertEquals(retorno(ter.atTime(0, 30)), lembreteDaJornada(ter.atTime(2, 0), dados(emIntervalo), todos))
+        assertNull(lembreteDaJornada(ter.atTime(12, 0), dados(emIntervalo), todos)) // 16 h: às 08:00 de terça ainda era a de segunda
+        assertEquals(fim(seg.atTime(16, 0)), lembreteDaJornada(seg.atTime(17, 30), dados(jornada(seg, seg.atTime(8, 0))), todos))
+        assertNull(lembreteDaJornada(seg.atTime(17, 30), dados(jornada(seg, seg.atTime(8, 0))), soRetorno))
+    }
+
+    @Test fun fimDaJornada_eQuandoJornadaAtualMudaDeDia() {
+        listOf(emptyList(), jornada(seg, seg.atTime(5, 0)), jornada(seg, seg.atTime(22, 0))).forEach { bs ->
+            val fim = fimDaJornada(seg, bs)
+            assertEquals(listOf(seg, ter), listOf(fim.minusNanos(1), fim).map { jornadaAtual(it, bs) })
+        }
+    }
 }

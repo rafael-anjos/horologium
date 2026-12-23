@@ -108,7 +108,7 @@ internal fun LembretesConteudo(p: PrefsLembretes, liberadas: () -> Boolean, salv
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }
             }
         }
-        Text("O Android pode atrasar o lembrete alguns minutos.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+        Text("Costuma chegar em até 10 minutos. Com o aparelho em repouso ou economia de bateria, pode demorar mais.", style = MaterialTheme.typography.bodySmall, color = c.muted)
     }
     if (escolhendo) HorarioDialog("Horário do lembrete", p.horaInicio, emptyList(), { _, _ -> false }, { escolhendo = false }) { _, hora ->
         escolhendo = false

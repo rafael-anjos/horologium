@@ -28,10 +28,12 @@ open class HorologiumApplication : Application() {
     /** D39. Sem config de nuvem (só debug e testes, D14) não há login, e o uso local vale como conta. */
     open val lembretes by lazy { Lembretes(this, repo.dados, nuvem?.email ?: flowOf("")) }
 
+    val escopoLembretes = CoroutineScope(Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         check(BuildConfig.DEBUG || nuvem != null) { "Release sem SUPABASE_URL/ANON_KEY" } // D14: nunca publicar APK sem nuvem
-        lembretes.observar(CoroutineScope(Dispatchers.Default))
+        lembretes.observar(escopoLembretes)
         if (nuvem != null) {
             observarFila(this, db.dao(), MainScope())
             enfileirarSync(this) // D18: puxa o que a web mudou a cada abertura do processo

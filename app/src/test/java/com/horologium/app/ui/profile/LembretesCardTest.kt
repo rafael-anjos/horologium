@@ -61,7 +61,7 @@ class LembretesCardTest {
     private val volta = "Lembrete: Volta do intervalo"
     private val fim = "Lembrete: Horas do dia completas"
 
-    @After fun fecha() { ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk); app.db.close() }
+    @After fun fecha() { ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk); app.encerrar() }
 
     private fun prefs() = app.lembretes.prefs.value
 
@@ -160,6 +160,7 @@ class LembretesCardTest {
     @Test fun horarioEDuracao() {
         permissao(true)
         abrir()
+        rule.onNodeWithText("Costuma chegar em até 10 minutos. Com o aparelho em repouso ou economia de bateria, pode demorar mais.").assertExists()
         rule.onNodeWithText("08:00").assertDoesNotExist()
         chave(inicio).performClick()
         rule.onNodeWithContentDescription("Horário do lembrete de início: 08:00").performScrollTo().performClick()
