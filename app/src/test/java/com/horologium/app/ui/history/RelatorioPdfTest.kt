@@ -1,17 +1,22 @@
 package com.horologium.app.ui.history
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.domain.Abono
 import com.horologium.app.domain.ConfigApp
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.Periodo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -46,5 +51,11 @@ class RelatorioPdfTest {
         val palavras = motivo.split(Regex("\\s+"))
         val doMotivo = desenhado.filter { t -> t.isNotEmpty() && t.split(' ').all { it in palavras } }
         assertEquals(palavras, doMotivo.flatMap { it.split(' ') })
+    }
+
+    @Test fun salvar_uriInvalidaOuErroNaEscrita_falhaSemLancarExcecao() {
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        assertFalse(salvar(resolver, Uri.parse("file:///pasta/que/nao/existe/relatorio.csv")) { it.write(1) })
+        assertFalse(salvar(resolver, Uri.parse("content://provedor.inexistente/doc/1")) { throw IOException("disco cheio") })
     }
 }

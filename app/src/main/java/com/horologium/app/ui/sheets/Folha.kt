@@ -87,4 +87,4 @@ internal fun Cabecalho(titulo: String, subtitulo: String, fechar: () -> Unit) {
 }
 
 /** "Quarta", "Sábado" (WD do protótipo, sem "-feira"). */
-internal fun diaCurto(d: java.time.DayOfWeek) = com.horologium.app.ui.nomeDia(d).substringBefore("-")
+internal fun diaCurto(d: java.time.DayOfWeek) = com.horologium.app.domain.nomeDia(d).substringBefore("-")

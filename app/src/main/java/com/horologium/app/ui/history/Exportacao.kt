@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.Periodo
 import com.horologium.app.domain.ResumoPeriodo
@@ -100,6 +101,9 @@ internal fun escreverPdf(periodo: Periodo, hoje: LocalDate, d: Dados, saida: Out
     }
 }
 
-/** false se o arquivo não pôde ser gravado. Chamar fora da thread principal. */
-internal fun salvar(resolver: ContentResolver, uri: Uri, escrever: (OutputStream) -> Unit): Boolean =
-    runCatching { resolver.openOutputStream(uri, "wt")!!.use(escrever) }.isSuccess
+/** false se o arquivo não pôde ser gravado; o documento criado pela metade é apagado. Chamar fora da thread principal. */
+internal fun salvar(resolver: ContentResolver, uri: Uri, escrever: (OutputStream) -> Unit): Boolean {
+    val gravou = runCatching { resolver.openOutputStream(uri, "wt")!!.use(escrever) }.isSuccess
+    if (!gravou) runCatching { DocumentsContract.deleteDocument(resolver, uri) } // nem todo provedor deixa apagar
+    return gravou
+}

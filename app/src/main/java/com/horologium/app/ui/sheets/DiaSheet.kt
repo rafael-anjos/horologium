@@ -48,7 +48,7 @@ import com.horologium.app.ui.IcPlus
 import com.horologium.app.ui.IcRet
 import com.horologium.app.ui.Selo
 import com.horologium.app.ui.fm
-import com.horologium.app.ui.hhmm
+import com.horologium.app.domain.hhmm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.theme.Horologium

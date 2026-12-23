@@ -71,7 +71,7 @@ import com.horologium.app.ui.Selo
 import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
 import com.horologium.app.ui.fm
-import com.horologium.app.ui.nomeDia
+import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
 import com.horologium.app.ui.sheets.IcCal
 import com.horologium.app.ui.sheets.IcWarn

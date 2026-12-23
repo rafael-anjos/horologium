@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -58,8 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.EstadoDia
 import com.horologium.app.domain.Periodo
@@ -79,9 +76,9 @@ import com.horologium.app.ui.Selo
 import com.horologium.app.ui.Sheet
 import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
-import com.horologium.app.ui.hhmm
+import com.horologium.app.domain.hhmm
 import com.horologium.app.ui.mes
-import com.horologium.app.ui.nomeDia
+import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.sheets.IcCal
@@ -93,9 +90,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val IcChl = traco("chl", "M15 6l-6 6 6 6")
 
@@ -108,7 +102,7 @@ private const val DIA_MS = 86_400_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HistoryScreen(dados: Dados?, hoje: LocalDate, snack: SnackbarHostState = remember { SnackbarHostState() }, abrir: (Sheet) -> Unit) {
+fun HistoryScreen(dados: Dados?, hoje: LocalDate, exportar: (gravar: () -> Boolean) -> Unit = {}, abrir: (Sheet) -> Unit) {
     val d = dados ?: return
     val c = Horologium.colors
     var busca by rememberSaveable { mutableStateOf(Busca.MES) }
@@ -136,11 +130,8 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, snack: SnackbarHostState = rem
 
     // D36: o usuário escolhe onde gravar (sem permissão) e nada sai do aparelho.
     val resolver = LocalContext.current.applicationContext.contentResolver
-    val escopo = LocalLifecycleOwner.current.lifecycleScope // trocar de aba não perde o aviso de falha
-    fun avisarFalha() { escopo.launch { snack.showSnackbar("Não foi possível salvar o arquivo.") } }
     fun gravar(uri: Uri?, escrever: (OutputStream) -> Unit) {
-        if (uri == null) return // cancelou o seletor
-        escopo.launch { if (!withContext(Dispatchers.IO) { salvar(resolver, uri, escrever) }) avisarFalha() }
+        if (uri != null) exportar { salvar(resolver, uri, escrever) } // uri nula: cancelou o seletor
     }
     val periodo = Periodo(a, b)
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -178,7 +169,7 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, snack: SnackbarHostState = rem
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Aparelho sem app de arquivos lança exceção no launch.
                     fun exportar(extensao: String, abrirSeletor: (String) -> Unit) {
-                        runCatching { abrirSeletor("horologium-$a-a-$b.$extensao") }.onFailure { avisarFalha() }
+                        runCatching { abrirSeletor("horologium-$a-a-$b.$extensao") }.onFailure { exportar { false } }
                     }
                     Botao("Exportar PDF", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("pdf", pdf::launch) }
                     Botao("Exportar planilha", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("csv", csv::launch) }

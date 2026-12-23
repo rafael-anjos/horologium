@@ -552,13 +552,20 @@ function salvarCsv(per, nome) {
   h('a', { href: url, download: nome + '.csv' }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+// O Safari do iPhone dispara afterprint com o diálogo ainda aberto (WebKit 245171): a limpeza espera o próximo toque ou tecla.
+const INTERACOES = ['pointerdown', 'keydown'];
+function limparRelatorio() {
+  INTERACOES.forEach(e => removeEventListener(e, limparRelatorio, true));
+  $('#relatorio').replaceChildren();
+  document.title = 'Horologium';
+}
 function imprimir(per, nome) {
-  const { linhas, resumo } = relatorio(per, hoje, d), alvo = $('#relatorio'), titulo = document.title;
+  const { linhas, resumo } = relatorio(per, hoje, d), alvo = $('#relatorio');
   const tr = (l, tag) => h('tr', {}, l.map(t => h(tag, {}, t)));
   alvo.replaceChildren(h('h1', {}, 'Relatório de ponto'), h('p', {}, `${dataBr(per.inicio)} a ${dataBr(per.fim)}`), h('p', {}, textosResumo(resumo).join(' · ')),
     h('table', {}, h('thead', {}, tr(linhas[0], 'th')), h('tbody', {}, linhas.slice(1).map(l => tr(l, 'td')))));
   document.title = nome; // o navegador sugere o título como nome do PDF
-  addEventListener('afterprint', () => { document.title = titulo; alvo.replaceChildren(); }, { once: true });
+  INTERACOES.forEach(e => addEventListener(e, limparRelatorio, true)); // a mesma função não é registrada duas vezes
   print();
 }
 function renderHist() {
@@ -876,7 +883,8 @@ async function entrou(s) {
 function saiu() {
   fecharFolha();
   uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
-  ['#s-home', '#s-hist', '#s-perfil', '#relatorio'].forEach(s => $(s).replaceChildren());
+  ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
+  limparRelatorio();
   $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
   girar(false); tela('login');
 }

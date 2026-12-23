@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.horologium.app.HorologiumApplication
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -33,6 +35,11 @@ class HorologiumViewModel(private val repo: HorologiumRepository) : ViewModel() 
         viewModelScope.launch {
             try { bloco() } catch (e: IllegalArgumentException) { _mensagem.emit(e.message ?: "Não foi possível salvar") }
         }
+    }
+
+    /** D36: grava no escopo do ViewModel, para girar a tela não cancelar nem perder o aviso. [gravar] devolve false se falhar. */
+    fun exportar(gravar: () -> Boolean) {
+        viewModelScope.launch { if (!withContext(Dispatchers.IO) { gravar() }) _mensagem.emit("Não foi possível salvar o arquivo.") }
     }
 
     /** [aoBater] recebe a batida gravada (para o "Desfazer" via [excluirBatida]). */

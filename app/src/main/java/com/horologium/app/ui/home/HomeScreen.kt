@@ -96,9 +96,9 @@ import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
 import com.horologium.app.ui.faseInfinita
 import com.horologium.app.ui.fm
-import com.horologium.app.ui.hhmm
+import com.horologium.app.domain.hhmm
 import com.horologium.app.ui.mes
-import com.horologium.app.ui.nomeDia
+import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.theme.Display

@@ -1,7 +1,5 @@
 package com.horologium.app.domain
 
-import com.horologium.app.ui.hhmm
-import com.horologium.app.ui.nomeDia
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
