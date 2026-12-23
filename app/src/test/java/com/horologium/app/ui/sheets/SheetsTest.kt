@@ -121,6 +121,13 @@ class SheetsTest {
         rule.onNodeWithText("Feriado").assertExists()
     }
 
+    @Test fun semanaHojeSemBatidaDizFolgaOuFeriado() {
+        runBlocking { repo.salvarFeriado(Feriado(hoje, "Local")) }
+        abrirSemana(hoje)
+        rule.onNodeWithText("Feriado").assertExists()
+        rule.onNodeWithText("em andamento").assertDoesNotExist()
+    }
+
     @Test fun semanaVirandoMes() {
         abrirSemana(LocalDate.of(2026, 12, 2))
         rule.onNodeWithText("29 de novembro a 5 de dezembro").assertExists()

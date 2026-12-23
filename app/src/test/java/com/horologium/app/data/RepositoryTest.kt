@@ -199,8 +199,8 @@ class RepositoryTest {
         val natal = LocalDate.of(2026, 12, 25)
         repo.salvarFeriado(Feriado(natal, "Natal em família"))
         val nacionais = nacionaisQueFaltam(dia, Dados(emptyList(), emptyList(), emptyList(), emptyList(), emptySet(), ConfigApp())) // tela desatualizada: inclui o Natal
-        repo.adicionarFeriados(nacionais)
-        repo.adicionarFeriados(nacionais)
+        assertEquals(nacionais.size - 1, repo.adicionarFeriados(nacionais)) // o Natal já estava gravado
+        assertEquals(0, repo.adicionarFeriados(nacionais))
         val d = repo.dados.first()
         assertEquals(nacionais.map { it.data }, d.feriados.map { it.data })
         assertEquals("Natal em família", d.feriados.first { it.data == natal }.nome)

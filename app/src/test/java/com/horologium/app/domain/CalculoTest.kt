@@ -441,6 +441,24 @@ class CalculoTest {
         assertEquals(emptyList<Feriado>(), nacionaisQueFaltam(hoje, dados(feriados = faltam + meu)))
     }
 
+    @Test fun nacionaisQueFaltam_jornadaDeHojeEncerradaComecaAmanha() {
+        val hoje = d(2026, 11, 20)
+        fun primeiro(batidas: List<Batida>) = nacionaisQueFaltam(hoje, dados(batidas)).first().data
+        assertEquals(hoje, primeiro(listOf(b(hoje, INICIO, "08:00"))))
+        assertEquals(d(2026, 12, 25), primeiro(inicioFim(hoje, "08:00", "17:00")))
+    }
+
+    @Test fun situacao_hojeSemBatidaDizFolgaOuFeriado_comBatidaSegueHoje() {
+        val feriados = listOf(Feriado(ter, "Local"))
+        fun situacao(hoje: LocalDate, batidas: List<Batida> = emptyList()) =
+            resumos(Periodo(hoje, hoje), hoje, dados(batidas, feriados = feriados)).single().let { Triple(it.estado, it.situacao, it.saldoMin) }
+        assertEquals(Triple(EstadoDia.HOJE, EstadoDia.FERIADO, 0), situacao(ter))
+        assertEquals(Triple(EstadoDia.HOJE, EstadoDia.FOLGA, 0), situacao(dom))
+        assertEquals(Triple(EstadoDia.HOJE, EstadoDia.HOJE, 0), situacao(seg))
+        assertEquals(Triple(EstadoDia.HOJE, EstadoDia.HOJE, 0), situacao(ter, listOf(b(ter, INICIO, "08:00"))))
+        assertTrue(";feriado;\r\nTotal" in relatorioCsv(Periodo(ter, ter), ter, dados(feriados = feriados)))
+    }
+
     @Test fun feriado_metaZeroSemFalta_trabalhadoEExtra() {
         val d = dados(inicioFim(seg, "08:00", "16:00"), feriados = listOf(Feriado(seg, "Local"), Feriado(ter, "Local"), Feriado(qua, "Local")))
         val (comBatida, semBatida, hoje) = resumos(Periodo(seg, qua), qua, d)

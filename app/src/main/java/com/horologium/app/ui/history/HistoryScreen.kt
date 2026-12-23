@@ -209,12 +209,12 @@ private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -
         aberta -> "Jornada aberta"
         temFim -> "Jornada encerrada"
         r.estado == EstadoDia.ABONO -> "Abonado"
-        r.estado == EstadoDia.FOLGA -> "Folga"
-        r.estado == EstadoDia.FERIADO -> "Feriado"
+        r.situacao == EstadoDia.FOLGA -> "Folga"
+        r.situacao == EstadoDia.FERIADO -> "Feriado"
         else -> "Sem lançamento"
     }
     val detalhe = when {
-        bs.isEmpty() -> when (r.estado) { EstadoDia.FOLGA -> "sem escala"; EstadoDia.FERIADO -> "dia de feriado"; EstadoDia.ABONO -> "dia abonado"; else -> "nenhuma batida" }
+        bs.isEmpty() -> when (r.situacao) { EstadoDia.FOLGA -> "sem escala"; EstadoDia.FERIADO -> "dia de feriado"; EstadoDia.ABONO -> "dia abonado"; else -> "nenhuma batida" }
         temFim -> "${hhmm(bs.first().horario)} – ${hhmm(bs.last().horario)}"
         aberta -> "${hhmm(bs.first().horario)} – em andamento"
         else -> hhmm(bs.first().horario) + (if (bs.size > 1) " – ${hhmm(bs.last().horario)}" else "") + " · falta o fim"

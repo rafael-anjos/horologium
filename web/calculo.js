@@ -109,10 +109,11 @@ export function feriadosNacionais(ano) {
     .sort((x, y) => x.data < y.data ? -1 : 1)
 }
 
-/** D37: nacionais de hoje até 31/12 do ano seguinte, só em datas ainda sem feriado. */
+/** D37: nacionais de hoje (de amanhã, se a jornada de hoje já terminou) até 31/12 do ano seguinte, só em datas ainda sem feriado. */
 export function nacionaisQueFaltam(hoje, d) {
   const ano = +hoje.slice(0, 4)
-  return [ano, ano + 1].flatMap(feriadosNacionais).filter(f => f.data >= hoje && !d.feriados.some(x => x.data === f.data))
+  const desde = d.batidas.some(b => b.dataJornada === hoje && b.tipo === FIM) ? somarDias(hoje, 1) : hoje // D34: dia realizado não muda
+  return [ano, ano + 1].flatMap(feriadosNacionais).filter(f => f.data >= desde && !d.feriados.some(x => x.data === f.data))
 }
 
 export function resumos(periodo, hoje, d) {
@@ -151,13 +152,15 @@ export function resumos(periodo, hoje, d) {
                     : saldo > 0 ? 'POSITIVO'
                       : saldo < 0 ? 'NEGATIVO'
                         : 'ZERO'
+    // Hoje sem batida em folga ou feriado não é "sem lançamento" nem "em andamento": as telas e o relatório dizem o tipo do dia.
+    const situacao = estado === 'HOJE' && bs.length === 0 ? (folga ? 'FOLGA' : feriado ? 'FERIADO' : estado) : estado
     const s = hora(bs, SAIDA_ALMOCO), r = hora(bs, RETORNO)
     const almoco = s != null && r != null ? min(s, r) : null
     const violacoes = []
     if (limites.has('ALMOCO_ACIMA') && almoco != null && almoco > limites.get('ALMOCO_ACIMA')) violacoes.push('ALMOCO_ACIMA')
     if (limites.has('ALMOCO_ABAIXO') && almoco != null && almoco < limites.get('ALMOCO_ABAIXO')) violacoes.push('ALMOCO_ABAIXO')
     if (limites.has('EXTRA_ACIMA') && temFim && saldo > limites.get('EXTRA_ACIMA')) violacoes.push('EXTRA_ACIMA')
-    out.push({ data, estado, batidas: bs, trabalhadoMin: trab, metaMin: meta, saldoMin: saldo, violacoes, semFinalizar: data < hoje && bs.length > 0 && !temFim })
+    out.push({ data, estado, situacao, batidas: bs, trabalhadoMin: trab, metaMin: meta, saldoMin: saldo, violacoes, semFinalizar: data < hoje && bs.length > 0 && !temFim })
   }
   return out
 }
@@ -213,7 +216,7 @@ export function relatorio(periodo, hoje, d) {
       `${r.data.slice(8, 10)}/${r.data.slice(5, 7)}/${r.data.slice(0, 4)}`, DIAS[diaSemana(r.data) - 1],
       ...ORDEM.map(t => hora(r.batidas, t)?.slice(11, 16) ?? ''),
       duracao(r.trabalhadoMin), duracao(r.metaMin), duracao(r.saldoMin),
-      r.semFinalizar ? 'sem finalizar' : TEXTO_ESTADO[r.estado], motivos.get(r.data) ?? '',
+      r.semFinalizar ? 'sem finalizar' : TEXTO_ESTADO[r.situacao], motivos.get(r.data) ?? '',
     ]),
     ['Total', '', '', '', '', '', duracao(dias.reduce((s, r) => s + r.trabalhadoMin, 0)), '', duracao(resumo.saldoMin), '', ''],
   ]

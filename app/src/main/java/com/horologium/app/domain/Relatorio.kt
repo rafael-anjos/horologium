@@ -35,7 +35,7 @@ fun relatorio(periodo: Periodo, hoje: LocalDate, d: Dados): Relatorio {
                     TipoBatida.entries.map { t -> r.batidas.firstOrNull { it.tipo == t }?.let { hhmm(it.horario) }.orEmpty() } +
                     listOf(
                         duracao(r.trabalhadoMin), duracao(r.metaMin), duracao(r.saldoMin),
-                        if (r.semFinalizar) "sem finalizar" else r.estado.texto, motivos[r.data].orEmpty(),
+                        if (r.semFinalizar) "sem finalizar" else r.situacao.texto, motivos[r.data].orEmpty(),
                     ),
             )
         }

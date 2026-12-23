@@ -130,7 +130,7 @@ fun DiaSheet(
             r.violacoes.forEach { v ->
                 Chip("Violação: ${textoViolacao(v, dados.violacoes.first { it.tipo == v }.limiteMin)}", c.warnT)
             }
-            if (abono != null) Chip("Abonado") else if (folga) Chip("Folga") else if (feriado != null) Chip("Feriado")
+            if (folga) Chip("Folga") else if (feriado != null) Chip("Feriado") else if (abono != null) Chip("Abonado")
         }
         feriado?.let { Text("Feriado: ${it.nome}", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
         abono?.let { Text("Motivo: ${it.motivo}", style = MaterialTheme.typography.bodyMedium, color = c.muted) }

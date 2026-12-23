@@ -62,12 +62,11 @@ class HorologiumRepository(private val db: AppDatabase) {
         dao.enfileirar(FilaSync(tabela = "feriado", chave = f.data.toString(), op = OpSync.UPSERT))
     }
 
-    /** D37: "Adicionar nacionais" grava tudo ou nada e não troca o nome de uma data já gravada. */
+    /** D37: "Adicionar nacionais" grava tudo ou nada e não troca o nome de uma data já gravada. Devolve quantos entraram. */
+    // shortcut: a fila envia upsert, que troca o nome gravado em outro aparelho e ainda não puxado; enviar ignorando repetidos se isso incomodar.
     suspend fun adicionarFeriados(novos: List<Feriado>) = db.withTransaction {
-        novos.forEach {
-            if (dao.inserirSeNovo(FeriadoE(it.data, it.nome)) != -1L)
-                dao.enfileirar(FilaSync(tabela = "feriado", chave = it.data.toString(), op = OpSync.UPSERT))
-        }
+        novos.filter { dao.inserirSeNovo(FeriadoE(it.data, it.nome)) != -1L }
+            .onEach { dao.enfileirar(FilaSync(tabela = "feriado", chave = it.data.toString(), op = OpSync.UPSERT)) }.size
     }
 
     suspend fun removerFeriado(data: LocalDate) = db.withTransaction {

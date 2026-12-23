@@ -94,8 +94,8 @@ fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
                     val min = if (emAndamento) trabalhadoAoVivoMin(r.batidas, agora) else r.trabalhadoMin
                     Text(if (min > 0) fm(min) else "—")
                     when {
-                        r.estado == EstadoDia.FOLGA && r.trabalhadoMin == 0 -> Chip("Folga")
-                        r.estado == EstadoDia.FERIADO && r.trabalhadoMin == 0 -> Chip("Feriado")
+                        r.situacao == EstadoDia.FOLGA && r.trabalhadoMin == 0 -> Chip("Folga")
+                        r.situacao == EstadoDia.FERIADO && r.trabalhadoMin == 0 -> Chip("Feriado")
                         emAndamento -> Chip("em andamento")
                         else -> Chip(sg(r.saldoMin), if (r.saldoMin > 0) c.okT else if (r.saldoMin < 0) c.badT else c.muted)
                     }

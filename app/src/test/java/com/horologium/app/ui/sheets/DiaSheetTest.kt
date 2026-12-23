@@ -128,6 +128,11 @@ class DiaSheetTest {
         rule.onNodeWithText("Feriado: Aniversário da cidade").assertExists()
         rule.onNodeWithText("Hora extra +9h00").assertExists()
         rule.onNodeWithText("Abono").assertExists()
+
+        runBlocking { repo.abonar(dia, "Atestado") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Motivo: Atestado")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Feriado").assertExists()
+        rule.onNodeWithText("Abonado").assertDoesNotExist()
     }
 
     /** Correção e abono não ficam abertos juntos; abrir um limpa o erro do outro. O diálogo diz qual batida corrige. */

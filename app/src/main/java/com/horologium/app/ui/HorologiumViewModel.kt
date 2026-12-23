@@ -49,8 +49,14 @@ class HorologiumViewModel(private val repo: HorologiumRepository) : ViewModel() 
     fun excluirBatida(id: String) = rodar { repo.excluirBatida(id) }
     fun abonar(data: LocalDate, motivo: String) = rodar { repo.abonar(data, motivo) }
     fun removerAbono(data: LocalDate) = rodar { repo.removerAbono(data) }
-    fun salvarFeriado(f: Feriado) = rodar { repo.salvarFeriado(f) }
-    fun adicionarFeriados(novos: List<Feriado>) = rodar { repo.adicionarFeriados(novos) }
+    fun salvarFeriado(f: Feriado) = rodar {
+        repo.salvarFeriado(f)
+        _mensagem.emit("Feriado de ${"%02d/%02d".format(f.data.dayOfMonth, f.data.monthValue)} salvo")
+    }
+    fun adicionarFeriados(novos: List<Feriado>) = rodar {
+        val n = repo.adicionarFeriados(novos)
+        _mensagem.emit(if (n == 1) "1 feriado adicionado" else "$n feriados adicionados")
+    }
     fun removerFeriado(data: LocalDate) = rodar { repo.removerFeriado(data) }
     fun salvarEscala(dia: EscalaDia) = rodar { repo.salvarEscala(dia) }
     fun salvarViolacao(c: ConfigViolacao) = rodar { repo.salvarViolacao(c) }

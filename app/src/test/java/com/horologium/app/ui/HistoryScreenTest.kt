@@ -108,6 +108,15 @@ class HistoryScreenTest {
     }
 
     @Test
+    fun hojeSemBatidaEmFeriadoDizFeriado() {
+        rule.onNodeWithText("Sem lançamento").assertExists()
+        runBlocking { repo.salvarFeriado(Feriado(hoje, "Local")) }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Feriado")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Sem lançamento").assertDoesNotExist()
+        rule.onNodeWithText("hoje").assertExists()
+    }
+
+    @Test
     fun listaEmOrdemDecrescente() {
         assertTrue(topo("−1h00") < topo("+1h00")) // dia 24 acima do dia 23
     }

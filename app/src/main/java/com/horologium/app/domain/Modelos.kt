@@ -22,7 +22,7 @@ data class Dados(val escala: List<EscalaDia>, val batidas: List<Batida>, val abo
                  val escalaAnterior: List<RegraEscala> = emptyList(), val feriados: List<Feriado> = emptyList())
 
 enum class EstadoDia { FUTURO, ANTES_DO_USO, HOJE, FOLGA, FERIADO, ABONO, SEM_LANCAMENTO, POSITIVO, NEGATIVO, ZERO }
-data class ResumoDia(val data: LocalDate, val estado: EstadoDia, val batidas: List<Batida>, val trabalhadoMin: Int,
+data class ResumoDia(val data: LocalDate, val estado: EstadoDia, val situacao: EstadoDia, val batidas: List<Batida>, val trabalhadoMin: Int,
                      val metaMin: Int, val saldoMin: Int, val violacoes: List<TipoViolacao>, val semFinalizar: Boolean)
 data class Periodo(val inicio: LocalDate, val fim: LocalDate)
 data class ResumoPeriodo(val diasTrabalhados: Int, val saldoMin: Int, val violacoes: Int)

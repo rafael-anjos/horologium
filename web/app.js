@@ -190,9 +190,11 @@ async function salvarFeriado(data, nome) {
 }
 const removerFeriado = data => apagar('feriado', { data });
 async function adicionarNacionais() {
-  // shortcut: um upsert por feriado (até 20), como em marcarLidos; mandar em lote se ficar lento.
-  try { for (const f of nacionaisQueFaltam(hoje, d)) await gravar('feriado', f); }
-  catch (e) { atualizar(); throw e; } // mostra os que já entraram; repetir o toque completa o resto
+  // Num pedido só, e sem trocar o nome que outro aparelho já gravou: volta só o que entrou, e recarregar mostra o resto.
+  const { data, error, status } = await sb.from('feriado').upsert(nacionaisQueFaltam(hoje, d).map(f => ({ ...f, user_id: uid })), { onConflict: CONFLITO('feriado'), ignoreDuplicates: true }).select('data');
+  if (error) await falhou(error, status);
+  await carregar();
+  toast(pl(data.length, 'feriado adicionado', 'feriados adicionados'));
 }
 /** D34: dias já realizados ficam com a regra de quando aconteceram. Grava antes da mudança: se falhar, nada muda. */
 const guardarRegras = dias => Promise.all(regrasAGuardar(dias, hoje, d).map(r => gravar('escala_anterior',
@@ -411,7 +413,7 @@ function abrirDia(data, from) {
     const lim = t => d.violacoes.find(v => v.tipo === t).limiteMin;
     const chips = h('div', { class: 'row', style: 'flex-wrap:wrap' },
       r.saldoMin > 0 && chip('Hora extra ' + sg(r.saldoMin), 'ok'), r.saldoMin < 0 && chip('Hora falta ' + sg(r.saldoMin), 'bad'),
-      r.violacoes.map(v => chip('Violação: ' + textoViolacao(v, lim(v)), 'warn')), abono ? chip('Abonado') : folga ? chip('Folga') : feriado && chip('Feriado'));
+      r.violacoes.map(v => chip('Violação: ' + textoViolacao(v, lim(v)), 'warn')), folga ? chip('Folga') : feriado ? chip('Feriado') : abono && chip('Abonado'));
     const linhas = bs.length ? bs.map((b, k) => h('div', { class: 'row bat' + (est.edicao?.b?.id === b.id ? ' editando' : '') },
       h('span', { class: 'ic' }, ic(ICONE_BATIDA[b.tipo])),
       h('span', { class: 'col', style: 'flex:1' }, h('span', {}, NOME_BATIDA[b.tipo]),
@@ -528,7 +530,7 @@ function abrirSemana(from) {
       h('div', { class: 'list' }, sem.filter(r => r.estado !== 'FUTURO').map(r => {
         const andamento = r.data === hoje && !r.batidas.some(x => x.tipo === 'FIM');
         const min = andamento ? trabalhadoAoVivoMin(r.batidas, agora) : r.trabalhadoMin;
-        const c = r.estado === 'FOLGA' && r.trabalhadoMin === 0 ? chip('Folga') : r.estado === 'FERIADO' && r.trabalhadoMin === 0 ? chip('Feriado') : andamento ? chip('em andamento') : chip(sg(r.saldoMin), cor(r.saldoMin));
+        const c = r.situacao === 'FOLGA' && r.trabalhadoMin === 0 ? chip('Folga') : r.situacao === 'FERIADO' && r.trabalhadoMin === 0 ? chip('Feriado') : andamento ? chip('em andamento') : chip(sg(r.saldoMin), cor(r.saldoMin));
         return h('div', { style: 'min-height:48px;justify-content:space-between' }, h('span', {}, diaCurto(r.data) + (r.data === hoje ? ' · hoje' : '')), h('span', { class: 'row' }, min > 0 ? fm(min) : '—', c));
       })),
     ];
@@ -602,8 +604,8 @@ function renderHist() {
 
   const linha = r => {
     const bs = r.batidas, temFim = bs.some(x => x.tipo === 'FIM'), aberta = r.estado === 'HOJE' && bs.length && !temFim;
-    const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.estado === 'ABONO' ? 'Abonado' : r.estado === 'FOLGA' ? 'Folga' : r.estado === 'FERIADO' ? 'Feriado' : 'Sem lançamento';
-    const det = !bs.length ? ({ FOLGA: 'sem escala', FERIADO: 'dia de feriado', ABONO: 'dia abonado' }[r.estado] || 'nenhuma batida')
+    const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.estado === 'ABONO' ? 'Abonado' : r.situacao === 'FOLGA' ? 'Folga' : r.situacao === 'FERIADO' ? 'Feriado' : 'Sem lançamento';
+    const det = !bs.length ? ({ FOLGA: 'sem escala', FERIADO: 'dia de feriado', ABONO: 'dia abonado' }[r.situacao] || 'nenhuma batida')
       : temFim ? `${hhmm(bs[0].horario)} – ${hhmm(bs[bs.length - 1].horario)}`
       : aberta ? `${hhmm(bs[0].horario)} – em andamento`
       : hhmm(bs[0].horario) + (bs.length > 1 ? ` – ${hhmm(bs[bs.length - 1].horario)}` : '') + ' · falta o fim';
@@ -654,25 +656,38 @@ function renderPerfil() {
     h('button', { class: 'btn soft', on: { click: () => sb.auth.signOut({ scope: 'local' }) } }, 'Sair'),
     h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
 
-  $('#s-perfil').replaceChildren(h('h1', {}, 'Perfil'),
+  trocarFilhos($('#s-perfil'), [h('h1', {}, 'Perfil'),
     h('div', { class: 'card col', style: 'gap:4px' }, titulo('cal', 'Escala semanal', 'Horas mínimas por dia ou folga'), h('div', { class: 'esc' }, escala),
       h('span', { class: 'cap' }, 'Mudanças valem daqui para a frente. Dias já realizados não mudam.')),
     h('div', { class: 'card col', style: 'gap:4px' }, titulo('clock', 'Tolerância', 'Diferença por dia que não conta como extra nem falta'),
       h('div', { class: 'set' }, h('span', {}, 'Ignorar até'), passo('tol', 'tolerância', cfg.toleranciaMin + ' min', cfg.toleranciaMin, 0, 60, 5, v => salvarConfig({ ...cfg, toleranciaMin: v }))),
       h('span', { class: 'cap' }, cfg.toleranciaMin ? `Passou de ${cfg.toleranciaMin} min, a diferença conta inteira. Dias já realizados não mudam.` : 'Sem tolerância: todo minuto conta.')),
-    h('div', { class: 'card col', style: 'gap:8px' }, titulo('cal', 'Feriados', 'Contam como folga: sem meta nem falta', 'fer-t'), ...feriadosPerfil()),
+    feriadosPerfil(titulo('cal', 'Feriados', 'Contam como folga: sem meta nem falta', 'fer-t')),
     h('div', { class: 'card col', style: 'gap:4px' }, titulo('warn', 'Violações', 'Você é avisado quando uma jornada passar do limite'), viol),
     h('div', { class: 'card col', style: 'gap:12px' }, titulo('hist', 'Período dos cards', 'Define os dados da tela inicial'),
       segBtns('Período dos cards', [['ULTIMOS_30', 'Últimos 30 dias'], ['CUSTOM', 'Personalizado']], cfg.periodoModo, v => salvarConfig({ ...cfg, periodoModo: v }), 'per'), ciclo),
     h('div', { class: 'card col', style: 'gap:12px' }, titulo('tema', 'Tema', 'Aparência do app neste e nos outros aparelhos'), segBtns('Tema', [['CLARO', 'Claro'], ['ESCURO', 'Escuro']], escuro ? 'ESCURO' : 'CLARO', v => salvarConfig({ ...cfg, tema: v }), 'tema'),
       h('span', { class: 'cap', id: 'pal-t' }, 'Paleta'), paletas(cfg)),
-    conta);
+    conta]);
 }
-/** D37: os próximos 5 ou todos (com os passados), o formulário e os nacionais. O rascunho fica em [ui]: o Perfil é redesenhado a cada gravação. */
-function feriadosPerfil() {
+/** Troca os filhos de [pai] sem tirar do DOM os que continuam: sair do DOM perde foco, cursor e data digitada pela metade. */
+function trocarFilhos(pai, novos) {
+  [...pai.children].forEach(e => novos.includes(e) || e.remove());
+  let ref = pai.firstChild;
+  for (const n of novos) if (n === ref) ref = ref.nextSibling; else pai.insertBefore(n, ref);
+}
+// Os campos e o cartão são sempre os mesmos nós: o Perfil é redesenhado a cada gravação e a cada volta ao app.
+const cartaoFeriados = h('div', { class: 'card col', style: 'gap:8px' });
+const semFeriado = () => !(ui.fd ?? hoje) || !ui.fn.trim();
+const validarFeriado = () => { $('#fer-add').disabled = semFeriado(); };
+// Fora da faixa (ano com 5 dígitos, por exemplo) o Android não saberia ler a data.
+const ferData = h('input', { type: 'date', id: 'fer-data', min: '1900-01-01', max: '2100-12-31', on: { input: () => { ui.fd = ferData.validity.valid ? ferData.value : ''; validarFeriado(); } } });
+const ferNome = h('input', { type: 'text', id: 'fer-nome', placeholder: ' ', maxlength: 60, on: { input: () => { ui.fn = ferNome.value; validarFeriado(); } } });
+const camposFeriado = [campo('Data do feriado', 'cal', ferData), campo('Nome do feriado', 'pen', ferNome)];
+/** D37: os próximos 5 ou todos (com os passados), o formulário e os nacionais. */
+function feriadosPerfil(titulo) {
   const todos = [...d.feriados].sort((a, b) => a.data < b.data ? -1 : 1), proximos = todos.filter(f => f.data >= hoje).slice(0, 5);
   const lista = ui.ft ? todos : proximos, faltam = nacionaisQueFaltam(hoje, d);
-  ui.fd ??= hoje;
   // O botão usado pode sumir ou ficar desabilitado: o foco vai para [alvo] em vez de se perder.
   const agir = (id, fn, alvo = 'fer-t') => mudar(id, fn).then(() => {
     const e = document.getElementById(id);
@@ -684,19 +699,24 @@ function feriadosPerfil() {
     return h('div', { class: 'set' }, h('span', { class: 'col quebra', style: 'flex:1' }, h('span', {}, f.nome), h('span', { class: 'cap' }, `${dataBr(f.data)} · ${nomeDia(f.data)}`)),
       h('button', { class: 'ib', id, 'aria-label': `Remover ${f.nome}, ${dataBr(f.data)}`, on: { click: remover } }, ic('x')));
   };
-  const add = h('button', { class: 'btn', id: 'fer-add', on: { click: () => agir('fer-add', async () => { await salvarFeriado(ui.fd, ui.fn); ui.fn = ''; }) } }, ic('plus'), 'Adicionar feriado');
-  const validar = () => { add.disabled = !ui.fd || !ui.fn.trim(); };
-  // Fora da faixa (ano com 5 dígitos, por exemplo) o Android não saberia ler a data.
-  const data = h('input', { type: 'date', id: 'fer-data', value: ui.fd, min: '1900-01-01', max: '2100-12-31', on: { input: e => { ui.fd = e.target.validity.valid ? e.target.value : ''; validar(); } } });
-  const nome = h('input', { type: 'text', id: 'fer-nome', placeholder: ' ', maxlength: 60, value: ui.fn, on: { input: e => { ui.fn = e.target.value; validar(); } } });
-  validar();
-  return [
-    lista.length ? lista.map(linha) : h('span', { class: 'cap' }, 'Nenhum feriado de hoje em diante.'),
+  const salvar = async () => {
+    const data = ui.fd ?? hoje;
+    await salvarFeriado(data, ui.fn);
+    ui.fn = '';
+    toast(`Feriado de ${dataBr(data).slice(0, 5)} salvo`);
+  };
+  const dataAtual = ui.fd ?? hoje;
+  if (dataAtual && ferData.value !== dataAtual) ferData.value = dataAtual; // '' é data pela metade: fica como está no campo
+  if (ferNome.value !== ui.fn) ferNome.value = ui.fn;
+  trocarFilhos(cartaoFeriados, [
+    titulo, ...(lista.length ? lista.map(linha) : [h('span', { class: 'cap' }, 'Nenhum feriado de hoje em diante.')]),
     todos.length > proximos.length && h('button', { class: 'btn soft', id: 'fer-todos', on: { click: () => { ui.ft = !ui.ft; renderPerfil(); $('#fer-todos').focus(); } } }, ui.ft ? 'Ver só os próximos' : `Ver todos (${todos.length})`),
-    campo('Data do feriado', 'cal', data), campo('Nome do feriado', 'pen', nome), add,
+    ...camposFeriado,
+    h('button', { class: 'btn', id: 'fer-add', disabled: semFeriado(), on: { click: () => agir('fer-add', salvar) } }, ic('plus'), 'Adicionar feriado'),
     h('button', { class: 'btn soft', id: 'fer-nac', disabled: !faltam.length, on: { click: () => agir('fer-nac', adicionarNacionais) } }, ic('cal'), 'Adicionar nacionais'),
     h('span', { class: 'cap' }, (faltam.length ? '' : `Nacionais já adicionados até 31/12/${anoN(hoje) + 1}. `) + 'Repetir a data troca o nome. Uma data passada muda só aquele dia.'),
-  ];
+  ].filter(Boolean));
+  return cartaoFeriados;
 }
 /** Grupo de rádio (APG): Tab entra na opção marcada, setas movem e escolhem. */
 function paletas(cfg) {

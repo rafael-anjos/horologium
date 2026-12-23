@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -58,6 +59,12 @@ class ProfileScreenTest {
     private fun dados(): Dados = runBlocking { repo.dados.first() }
     private fun segunda() = dados().escala.first { it.diaSemana == DayOfWeek.MONDAY }
     private fun ate(cond: () -> Boolean) = rule.waitUntil(5_000) { cond() }
+
+    /** Enquanto está na tela, o aviso cobre os botões de baixo: espera aparecer e sumir. */
+    private fun esperaAviso(texto: String) {
+        ate { rule.onAllNodesWithText(texto).fetchSemanticsNodes().isNotEmpty() }
+        ate { rule.onAllNodesWithText(texto).fetchSemanticsNodes().isEmpty() }
+    }
 
     @Before fun abrePerfil() {
         val vm = HorologiumViewModel(repo)
@@ -124,9 +131,12 @@ class ProfileScreenTest {
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("  Aniversário da cidade ")
         rule.onNodeWithText("Adicionar feriado").performScrollTo().performClick()
         ate { Feriado(hoje, "Aniversário da cidade") in dados().feriados }
+        esperaAviso("Feriado de ${"%02d/%02d".format(hoje.dayOfMonth, hoje.monthValue)} salvo")
 
+        val faltam = nacionaisQueFaltam(hoje, dados()).size
         rule.onNodeWithText("Adicionar nacionais").performScrollTo().performClick()
         ate { nacionaisQueFaltam(hoje, dados()).isEmpty() }
+        esperaAviso("$faltam feriados adicionados")
         ate { rule.onAllNodesWithContentDescription("Remover ", substring = true).fetchSemanticsNodes().size == 5 }
         rule.onNodeWithText("Adicionar nacionais").assertIsNotEnabled()
         rule.onNodeWithText("Passado").assertDoesNotExist()
@@ -134,7 +144,7 @@ class ProfileScreenTest {
         rule.onNodeWithText("Ver todos (${dados().feriados.size})").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Remover Passado", substring = true).performScrollTo().performClick()
         ate { passado !in dados().feriados }
-        assertEquals(dados().feriados.size, rule.onAllNodesWithContentDescription("Remover ", substring = true).fetchSemanticsNodes().size)
+        ate { rule.onAllNodesWithContentDescription("Remover ", substring = true).fetchSemanticsNodes().size == dados().feriados.size }
     }
 
     /** Os +/− dizem o que mudam ("Aumentar Segunda"), um nome por botão. */

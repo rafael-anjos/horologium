@@ -443,6 +443,12 @@ test('nacionaisQueFaltam_deHojeAoFimDoAnoSeguinte_semRepetirData', () => {
   assert.deepEqual(nacionaisQueFaltam(hoje, dados([], { feriados: [...faltam, meu] })), [])
 })
 
+test('nacionaisQueFaltam_jornadaDeHojeEncerradaComecaAmanha', () => {
+  const hoje = '2026-11-20', primeiro = batidas => nacionaisQueFaltam(hoje, dados(batidas))[0].data
+  assert.equal(primeiro([b(hoje, 'INICIO', '08:00')]), hoje)
+  assert.equal(primeiro(inicioFim(hoje, '08:00', '17:00')), '2026-12-25')
+})
+
 const local = (...datas) => datas.map(data => ({ data, nome: 'Local' }))
 
 test('feriado_metaZeroSemFalta_trabalhadoEExtra', () => {
@@ -452,6 +458,18 @@ test('feriado_metaZeroSemFalta_trabalhadoEExtra', () => {
   assert.deepEqual(dias.map(r => r.metaMin), [0, 0, 0])
   assert.deepEqual(dias.map(r => r.saldoMin), [480, 0, 0])
   assert.deepEqual(avisos(qua, d).map(a => a.tipo), ['EXTRA_ACIMA']) // nenhuma falta
+})
+
+test('situacao_hojeSemBatidaDizFolgaOuFeriado_comBatidaSegueHoje', () => {
+  const situacao = (hoje, batidas) => {
+    const r = resumos({ inicio: hoje, fim: hoje }, hoje, dados(batidas, { feriados: local(ter) }))[0]
+    return [r.estado, r.situacao, r.saldoMin]
+  }
+  assert.deepEqual(situacao(ter, []), ['HOJE', 'FERIADO', 0])
+  assert.deepEqual(situacao(dom, []), ['HOJE', 'FOLGA', 0])
+  assert.deepEqual(situacao(seg, []), ['HOJE', 'HOJE', 0])
+  assert.deepEqual(situacao(ter, [b(ter, 'INICIO', '08:00')]), ['HOJE', 'HOJE', 0])
+  assert.match(relatorioCsv({ inicio: ter, fim: ter }, ter, dados([], { feriados: local(ter) })), /;feriado;\r\nTotal/)
 })
 
 test('feriado_comAbonoSegueFeriado_emFolgaSegueFolga', () => {
