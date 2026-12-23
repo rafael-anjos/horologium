@@ -15,7 +15,7 @@ Base de aceite Android: `.\gradlew.bat testDebugUnitTest assembleDebug` → BUIL
 - **D8** `android:allowBackup="false"`.
 - **D9** minSdk 26 (java.time sem desugaring).
 - **D10** ~~Login aparece ao abrir só se: há config Supabase, não há sessão e o banco local não tem batidas. "Continuar offline" esconde até o processo terminar. Login também em Perfil > Conta.~~ *Substituída pela D14 (Fase Web + login obrigatório).*
-- **D11** Batida pelo botão usa `dataJornada = agora.toLocalDate()` (shortcut: jornada que cruza meia-noite só por lançamento retroativo).
+- **D11** ~~Batida pelo botão usa `dataJornada = agora.toLocalDate()` (shortcut: jornada que cruza meia-noite só por lançamento retroativo).~~ *Substituída pela D38 (design.md §4.5).*
 - **D12** Fora: UI para `ativa` nas violações (fica true), campo "Hoje (só para testar)", push, release/R8, Play Store.
 - **D13** Detalhe do dia abre para qualquer dia menos FUTURO (snackbar "Esse dia ainda não aconteceu"); folga e ANTES_DO_USO abrem.
 - Fontes já convertidas em `app/src/main/res/font/` (cabinet_grotesk_500.ttf, cabinet_grotesk_700.ttf, clash_display_400.ttf).

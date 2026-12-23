@@ -22,7 +22,8 @@ class HorologiumRepository(private val db: AppDatabase) {
             .combine(dao.feriados()) { d, f -> d.copy(feriados = f.map { Feriado(it.data, it.nome) }) }
 
     suspend fun baterPonto(tipo: TipoBatida, agora: LocalDateTime = LocalDateTime.now()): Batida = db.withTransaction {
-        val data = agora.toLocalDate() // shortcut: D11, jornada que cruza meia-noite só por lançamento retroativo; usar a jornada aberta mais recente se houver turno noturno
+        // D38: início é sempre no dia do toque ("Iniciar novo dia"); as outras seguem a jornada em andamento.
+        val data = if (tipo == TipoBatida.INICIO) agora.toLocalDate() else jornadaEm(agora)
         require(tipo in proximasBatidas(dao.batidasDoDia(data).map { it.toDomain() })) { "Essa batida não é a próxima do dia" }
         gravar(Batida(UUID.randomUUID().toString(), data, tipo, agora))
     }
@@ -74,9 +75,9 @@ class HorologiumRepository(private val db: AppDatabase) {
         dao.enfileirar(FilaSync(tabela = "feriado", chave = data.toString(), op = OpSync.DELETE))
     }
 
-    suspend fun salvarEscala(dia: EscalaDia, hoje: LocalDate = LocalDate.now()) = db.withTransaction {
+    suspend fun salvarEscala(dia: EscalaDia, agora: LocalDateTime = LocalDateTime.now()) = db.withTransaction {
         require(dia.minutosMin in 0..1440) { "Minutos devem ficar entre 0 e 1440" }
-        guardarRegras(listOf(dia.diaSemana.value), hoje)
+        guardarRegras(listOf(dia.diaSemana.value), jornadaEm(agora))
         dao.upsert(dia.toEntity())
         dao.enfileirar(FilaSync(tabela = "escala_dia", chave = dia.diaSemana.value.toString(), op = OpSync.UPSERT))
     }
@@ -87,10 +88,10 @@ class HorologiumRepository(private val db: AppDatabase) {
         dao.enfileirar(FilaSync(tabela = "config_violacao", chave = c.tipo.name, op = OpSync.UPSERT))
     }
 
-    suspend fun salvarConfig(c: ConfigApp, hoje: LocalDate = LocalDate.now()) = db.withTransaction {
+    suspend fun salvarConfig(c: ConfigApp, agora: LocalDateTime = LocalDateTime.now()) = db.withTransaction {
         require(c.diaIni in 1..31 && c.diaFim in 1..31) { "Dia do período deve ficar entre 1 e 31" }
         require(c.toleranciaMin in 0..60) { "Tolerância deve ficar entre 0 e 60 minutos" }
-        if (c.toleranciaMin != toleranciaAtual()) guardarRegras((1..7).toList(), hoje)
+        if (c.toleranciaMin != toleranciaAtual()) guardarRegras((1..7).toList(), jornadaEm(agora))
         dao.upsert(c.toEntity())
         dao.enfileirar(FilaSync(tabela = "config_app", chave = "1", op = OpSync.UPSERT))
     }
@@ -101,6 +102,9 @@ class HorologiumRepository(private val db: AppDatabase) {
             dao.enfileirar(FilaSync(tabela = "aviso_lido", chave = "${it.tipo.name}|${it.dataJornada}", op = OpSync.UPSERT))
         }
     }
+
+    private suspend fun jornadaEm(agora: LocalDateTime) =
+        jornadaAtual(agora, agora.toLocalDate().let { dao.batidasDoDia(it.minusDays(1)) + dao.batidasDoDia(it) }.map { it.toDomain() })
 
     private suspend fun toleranciaAtual() = dao.configApp()?.toleranciaMin ?: 0
 
@@ -120,7 +124,7 @@ class HorologiumRepository(private val db: AppDatabase) {
     // Valida as batidas do dia como ficariam após a mudança (sem `semId`, mais `com`).
     private suspend fun validarDia(data: LocalDate, semId: String, com: Batida? = null) {
         val dia = dao.batidasDoDia(data).map { it.toDomain() }.filter { it.id != semId } + listOfNotNull(com)
-        require(sequenciaValida(dia)) { "Ordem de batidas inválida para este dia" }
+        require(if (com?.editada == true) jornadaValida(dia) else sequenciaValida(dia)) { "Ordem de batidas inválida para este dia" }
     }
 
     // Segundos inteiros: o Postgres guarda microssegundos e a restauração voltaria diferente.

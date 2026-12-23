@@ -32,7 +32,7 @@ fun relatorio(periodo: Periodo, hoje: LocalDate, d: Dados): Relatorio {
         dias.forEach { r ->
             add(
                 listOf(r.data.format(DATA_BR), nomeDia(r.data.dayOfWeek)) +
-                    TipoBatida.entries.map { t -> r.batidas.firstOrNull { it.tipo == t }?.let { hhmm(it.horario) }.orEmpty() } +
+                    TipoBatida.entries.map { t -> r.batidas.firstOrNull { it.tipo == t }?.let { hhmm(it.horario) + if (it.diaSeguinte) " (+1)" else "" }.orEmpty() } +
                     listOf(
                         duracao(r.trabalhadoMin), duracao(r.metaMin), duracao(r.saldoMin),
                         if (r.semFinalizar) "sem finalizar" else r.situacao.texto, motivos[r.data].orEmpty(),

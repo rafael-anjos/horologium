@@ -75,6 +75,31 @@ export function sequenciaValida(batidas) {
   return prefixo && ord.every((b, i) => i === 0 || ord[i - 1].horario < b.horario)
 }
 
+const LIMITE_JORNADA = 16 * 3600000
+
+/** D38: o "hoje" do app. É ontem enquanto a jornada de ontem está aberta há menos de 16 h e hoje não tem batida. */
+export function jornadaAtual(agora, batidas) {
+  const hoje = agora.slice(0, 10), ontem = somarDias(hoje, -1)
+  const bs = batidas.filter(b => b.dataJornada === ontem), inicio = hora(bs, INICIO)
+  const aberta = inicio != null && hora(bs, FIM) == null && utc(agora) - utc(inicio) < LIMITE_JORNADA
+  return aberta && !batidas.some(b => b.dataJornada === hoje) ? ontem : hoje
+}
+
+/** D38: horário da batida digitada: hora menor ou igual à da batida anterior é do dia seguinte. [outras]: as demais da jornada. */
+export function horarioNaJornada(data, tipo, hhmm, outras) {
+  const anterior = porHorario(outras.filter(b => ORDEM.indexOf(b.tipo) < ORDEM.indexOf(tipo))).at(-1)?.horario
+  const h = `${anterior?.slice(0, 10) ?? data}T${hhmm}:00`
+  return anterior == null || h > anterior ? h : somarDias(h, 1) + h.slice(10)
+}
+
+/** D38: regra de lançar e corrigir: além da ordem, no máximo 16 h da primeira à última batida. O que já está gravado segue só [sequenciaValida]. */
+export function jornadaValida(batidas) {
+  const ord = porHorario(batidas)
+  return sequenciaValida(batidas) && utc(ord.at(-1).horario) - utc(ord[0].horario) <= LIMITE_JORNADA
+}
+
+export const diaSeguinte = b => b.horario.slice(0, 10) > b.dataJornada
+
 /** D34: escala e tolerância que valiam em [data]: a regra guardada com o menor `ate` que ainda alcança o dia, ou a atual. */
 export function regraEm(data, d) {
   const ds = diaSemana(data)
@@ -214,7 +239,7 @@ export function relatorio(periodo, hoje, d) {
     ['Data', 'Dia', 'Início', 'Saída almoço', 'Retorno', 'Fim', 'Trabalhado', 'Meta', 'Saldo', 'Situação', 'Motivo do abono'],
     ...dias.map(r => [
       `${r.data.slice(8, 10)}/${r.data.slice(5, 7)}/${r.data.slice(0, 4)}`, DIAS[diaSemana(r.data) - 1],
-      ...ORDEM.map(t => hora(r.batidas, t)?.slice(11, 16) ?? ''),
+      ...ORDEM.map(t => r.batidas.find(b => b.tipo === t)).map(b => b ? b.horario.slice(11, 16) + (diaSeguinte(b) ? ' (+1)' : '') : ''),
       duracao(r.trabalhadoMin), duracao(r.metaMin), duracao(r.saldoMin),
       r.semFinalizar ? 'sem finalizar' : TEXTO_ESTADO[r.situacao], motivos.get(r.data) ?? '',
     ]),

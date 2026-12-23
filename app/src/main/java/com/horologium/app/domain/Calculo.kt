@@ -40,6 +40,33 @@ fun sequenciaValida(batidas: List<Batida>): Boolean {
     return prefixo && ord.zipWithNext().all { (a, b) -> a.horario < b.horario }
 }
 
+private val LIMITE_JORNADA = Duration.ofHours(16)
+
+/** D38: o "hoje" do app. É ontem enquanto a jornada de ontem está aberta há menos de 16 h e hoje não tem batida. */
+fun jornadaAtual(agora: LocalDateTime, batidas: List<Batida>): LocalDate {
+    val hoje = agora.toLocalDate()
+    val ontem = hoje.minusDays(1)
+    val bs = batidas.filter { it.dataJornada == ontem }
+    val inicio = bs.hora(INICIO)
+    val aberta = inicio != null && bs.hora(FIM) == null && Duration.between(inicio, agora) < LIMITE_JORNADA
+    return if (aberta && batidas.none { it.dataJornada == hoje }) ontem else hoje
+}
+
+/** D38: horário da batida digitada: hora menor ou igual à da batida anterior é do dia seguinte. [outras]: as demais da jornada. */
+fun horarioNaJornada(data: LocalDate, tipo: TipoBatida, hora: LocalTime, outras: List<Batida>): LocalDateTime {
+    val anterior = outras.filter { it.tipo < tipo }.maxByOrNull { it.horario }?.horario ?: return data.atTime(hora)
+    val h = anterior.toLocalDate().atTime(hora)
+    return if (h > anterior) h else h.plusDays(1)
+}
+
+/** D38: regra de lançar e corrigir: além da ordem, no máximo 16 h da primeira à última batida. O que já está gravado segue só [sequenciaValida]. */
+fun jornadaValida(batidas: List<Batida>): Boolean {
+    val ord = batidas.sortedBy { it.horario }
+    return sequenciaValida(batidas) && Duration.between(ord.first().horario, ord.last().horario) <= LIMITE_JORNADA
+}
+
+val Batida.diaSeguinte get() = horario.toLocalDate() > dataJornada
+
 /** D34: escala e tolerância que valiam em [data]: a regra guardada com o menor `ate` que ainda alcança o dia, ou a atual. */
 fun regraEm(data: LocalDate, d: Dados): RegraEscala? =
     d.escalaAnterior.filter { it.escala.diaSemana == data.dayOfWeek && it.ate >= data }.minByOrNull { it.ate }

@@ -6,6 +6,7 @@ import {
   PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
   resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
   regrasAGuardar, feriadosNacionais, nacionaisQueFaltam, relatorioCsv,
+  jornadaAtual, horarioNaJornada, jornadaValida, diaSeguinte,
 } from '../calculo.js'
 
 // 2026-11-22 domingo, 23 segunda ... 28 sábado
@@ -492,6 +493,93 @@ test('feriado_naoContaComoInicioDeUso', () => {
   assert.equal(dia(seg, qua, dados(inicioFim(ter, '08:00', '16:00'), { feriados: local(sab, seg) })).estado, 'ANTES_DO_USO')
   assert.equal(dia(qua, qua, dados([], { feriados: local(seg) })).estado, 'HOJE')
   assert.equal(dia(ter, qua, dados([], { feriados: local(seg) })).estado, 'ANTES_DO_USO')
+})
+
+// jornada que passa da meia-noite (D38)
+
+const noite = (dia, tipo, hhmm) => ({ ...b(dia, tipo, hhmm), horario: `${somarDias(dia, 1)}T${hhmm}:00` })
+
+test('jornadaAtual_viradaComJornadaAberta_segueOntemAteCompletar16h', () => {
+  const bs = [b(seg, 'INICIO', '22:00')]
+  assert.equal(jornadaAtual(`${seg}T23:59:59`, bs), seg)
+  assert.equal(jornadaAtual(`${ter}T00:00:00`, bs), seg)
+  assert.equal(jornadaAtual(`${ter}T06:00:00`, [...bs, noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00')]), seg)
+  assert.equal(jornadaAtual(`${ter}T13:59:59`, bs), seg)
+  assert.equal(jornadaAtual(`${ter}T14:00:00`, bs), ter) // 16 h exatas
+})
+
+test('jornadaAtual_ontemEsquecidoFinalizadoOuHojeIniciado_eHoje', () => {
+  const aberta = b(seg, 'INICIO', '18:00'), cedo = `${ter}T07:00:00`
+  assert.equal(jornadaAtual(cedo, []), ter)
+  assert.equal(jornadaAtual(cedo, [b(seg, 'INICIO', '08:00')]), ter) // esquecida há mais de 16 h
+  assert.equal(jornadaAtual(cedo, [aberta]), seg)
+  assert.equal(jornadaAtual(cedo, [aberta, noite(seg, 'FIM', '02:00')]), ter)
+  assert.equal(jornadaAtual(cedo, [aberta, b(ter, 'INICIO', '07:00')]), ter) // "Iniciar novo dia"
+  assert.equal(jornadaAtual(`${qua}T07:00:00`, [aberta]), qua)
+})
+
+test('jornadaNoturna_naoViraFaltaNemSemFinalizarNaVirada', () => {
+  const agora = `${ter}T01:00:00`, aberta = [b(seg, 'INICIO', '22:00')], d = dados(aberta), hoje = jornadaAtual(agora, aberta)
+  const r = dia(seg, hoje, d)
+  assert.deepEqual([r.estado, r.saldoMin, r.semFinalizar], ['HOJE', 0, false])
+  assert.equal(dia(ter, hoje, d).estado, 'FUTURO')
+  assert.deepEqual(avisos(hoje, d), [])
+  assert.equal(trabalhadoAoVivoMin(aberta, agora), 180)
+
+  const semIntervalo = [...aberta, noite(seg, 'FIM', '06:00')]
+  assert.equal(dia(seg, ter, dados(semIntervalo)).saldoMin, 0)
+  const comIntervalo = [...aberta, noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '06:00')]
+  assert.equal(sequenciaValida(comIntervalo), true)
+  assert.equal(dia(seg, ter, dados(comIntervalo)).trabalhadoMin, 420)
+})
+
+test('horarioNaJornada_horaMenorOuIgualAAnteriorValeParaODiaSeguinte', () => {
+  const i = b(seg, 'INICIO', '22:00'), s = noite(seg, 'SAIDA_ALMOCO', '02:00')
+  assert.equal(horarioNaJornada(seg, 'INICIO', '08:00', []), `${seg}T08:00:00`)
+  assert.equal(horarioNaJornada(seg, 'SAIDA_ALMOCO', '23:30', [i]), `${seg}T23:30:00`)
+  assert.equal(horarioNaJornada(seg, 'SAIDA_ALMOCO', '02:00', [i]), `${ter}T02:00:00`)
+  assert.equal(horarioNaJornada(seg, 'SAIDA_ALMOCO', '22:00', [i]), `${ter}T22:00:00`)
+  assert.equal(horarioNaJornada(seg, 'RETORNO', '03:00', [i, s]), `${ter}T03:00:00`)
+  assert.deepEqual([i, s].map(diaSeguinte), [false, true])
+})
+
+test('horarioNaJornada_correcaoCruzaEDeixaDeCruzarAMeiaNoite', () => {
+  const i = b(seg, 'INICIO', '18:00'), f = b(seg, 'FIM', '23:00')
+  const corrigida = hm => ({ ...f, horario: horarioNaJornada(seg, 'FIM', hm, [i]) })
+  assert.equal(corrigida('01:00').horario, `${ter}T01:00:00`)
+  assert.equal(corrigida('23:30').horario, `${seg}T23:30:00`)
+  assert.equal(jornadaValida([i, corrigida('01:00')]), true)
+})
+
+test('jornadaValida_ate16hInclusive_erroDeDigitacaoRecusado_sequenciaValidaNaoMuda', () => {
+  const com = (inicio, fim) => {
+    const i = b(seg, 'INICIO', inicio)
+    return [i, { ...b(seg, 'FIM', fim), horario: horarioNaJornada(seg, 'FIM', fim, [i]) }]
+  }
+  assert.equal(jornadaValida(com('14:00', '06:00')), true)
+  assert.equal(jornadaValida(com('14:00', '06:01')), false)
+  assert.equal(jornadaValida(com('08:00', '07:00')), false)
+  assert.equal(jornadaValida(com('08:00', '08:00')), false)
+  assert.equal(sequenciaValida(com('08:00', '07:00')), true) // dado já gravado continua válido
+})
+
+test('corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada', () => {
+  const resto = [noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '06:00')]
+  const comInicio = hm => jornadaValida([{ ...b(seg, 'INICIO', '22:00'), horario: horarioNaJornada(seg, 'INICIO', hm, resto) }, ...resto])
+  assert.deepEqual(['21:00', '23:30', '14:00', '13:59', '01:00'].map(comInicio), [true, true, true, false, false])
+  const diurno = jornada(seg, '08:00', '12:00', '13:00', '17:00').slice(1)
+  assert.equal(jornadaValida([{ ...b(seg, 'INICIO', '08:00'), horario: horarioNaJornada(seg, 'INICIO', '22:00', diurno) }, ...diurno]), false)
+})
+
+test('regrasAGuardar_jornadaDeOntemEmAndamento_naoCongelaEla', () => {
+  const d = dados([b(sab, 'INICIO', '08:00'), b(seg, 'INICIO', '22:00')])
+  assert.deepEqual(regrasAGuardar([1], jornadaAtual(`${ter}T01:00:00`, d.batidas), d).map(r => r.ate), [dom])
+})
+
+test('relatorioCsv_batidaNoDiaSeguinteMarcaMaisUm', () => {
+  const d = dados([b(seg, 'INICIO', '22:00'), noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '07:00')])
+  assert.equal(relatorioCsv({ inicio: seg, fim: seg }, ter, d), CABECALHO +
+    '\r\n23/11/2026;Segunda-feira;22:00;02:00 (+1);03:00 (+1);07:00 (+1);8:00;8:00;0:00;dia trabalhado;\r\nTotal;;;;;;8:00;;0:00;;\r\n')
 })
 
 // montarDados (D17)

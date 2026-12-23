@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horologium.app.HorologiumApplication
 import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
+import com.horologium.app.domain.jornadaAtual
 import com.horologium.app.ui.history.HistoryScreen
 import com.horologium.app.ui.home.HomeScreen
 import com.horologium.app.ui.login.GateLogin
@@ -74,6 +76,7 @@ import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.theme.HorologiumTheme
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 sealed interface Sheet {
     data class Dia(val data: LocalDate) : Sheet
@@ -110,7 +113,9 @@ internal fun Telas(vm: HorologiumViewModel) {
     var abertura by remember { mutableStateOf(true) } // D31: a sequência de abertura roda só na entrada no app
     val abrir: (Sheet) -> Unit = { sheet = it }
     val dados by vm.dados.collectAsStateWithLifecycle()
-    val hoje by vm.hoje.collectAsStateWithLifecycle()
+    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now())
+    // D38: um só "hoje" no app, a data da jornada em andamento. derivedStateOf: as telas só recompõem quando ela muda.
+    val hoje by remember { derivedStateOf { jornadaAtual(agora, dados?.batidas.orEmpty()) } }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.mensagem.collectLatest { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }
 

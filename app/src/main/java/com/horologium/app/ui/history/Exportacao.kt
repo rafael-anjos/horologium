@@ -28,7 +28,7 @@ private const val ALTURA = 842
 private const val MARGEM = 28f
 private const val ENTRELINHA = 11f
 private const val POR_PAGINA = 64
-private val COLUNAS = floatArrayOf(48f, 56f, 28f, 52f, 34f, 28f, 44f, 28f, 32f, 66f)
+private val COLUNAS = floatArrayOf(48f, 56f, 28f, 52f, 40f, 40f, 44f, 28f, 32f, 66f)
 private val LARGURA_MOTIVO = LARGURA - 2 * MARGEM - COLUNAS.sum()
 
 private fun fonte(tamanho: Float, negrito: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

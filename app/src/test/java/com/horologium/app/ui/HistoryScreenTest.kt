@@ -125,6 +125,16 @@ class HistoryScreenTest {
     }
 
     @Test
+    fun fimNoDiaSeguinteEMarcado() {
+        runBlocking {
+            repo.dados.first().batidas.last { it.dataJornada == zero }.let { repo.corrigirBatida(it.id, zero.atTime(23, 0)) }
+            repo.dados.first().batidas.first { it.dataJornada == zero }.let { repo.corrigirBatida(it.id, zero.atTime(22, 0)) }
+            repo.dados.first().batidas.last { it.dataJornada == zero }.let { repo.corrigirBatida(it.id, hoje.atTime(6, 0)) }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("22:00 – 06:00 (dia seguinte)")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun listaEmOrdemDecrescente() {
         assertTrue(topo("−1h00") < topo("+1h00")) // dia 24 acima do dia 23
     }

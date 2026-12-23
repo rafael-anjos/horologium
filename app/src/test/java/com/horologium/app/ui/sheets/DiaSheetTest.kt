@@ -39,6 +39,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 // Toque injetado não chega à janela do ModalBottomSheet no Robolectric; a ação semântica chama o mesmo onClick.
 private fun SemanticsNodeInteraction.toque() = performSemanticsAction(SemanticsActions.OnClick)
@@ -88,10 +90,10 @@ class DiaSheetTest {
         val bs = batidas()
         var chamou = false
         val depois = dia.plusDays(2).atStartOfDay()
-        assertEquals(ERRO_ORDEM, corrigir(bs, bs[1], dia.atTime(7, 0), depois) { _, _ -> chamou = true })
-        assertEquals(ERRO_ORDEM, lancar(bs, dia, INICIO, dia.atTime(9, 0), depois) { _, _, _ -> chamou = true })
+        assertEquals(ERRO_ORDEM, corrigir(bs, bs[1], LocalTime.of(7, 0), depois) { _, _ -> chamou = true })
+        assertEquals(ERRO_ORDEM, lancar(bs, dia, INICIO, LocalTime.of(9, 0), depois) { _, _, _ -> chamou = true })
         assertEquals(false, chamou)
-        assertNull(corrigir(bs, bs[1], dia.atTime(18, 0), depois) { _, _ -> chamou = true })
+        assertNull(corrigir(bs, bs[1], LocalTime.of(18, 0), depois) { _, _ -> chamou = true })
         assertEquals(true, chamou)
     }
 
@@ -99,11 +101,34 @@ class DiaSheetTest {
         val agora = dia.atTime(10, 0) // "hoje" às 10h
         val inicio = com.horologium.app.domain.Batida("i", dia, INICIO, dia.atTime(8, 0))
         var chamou = false
-        assertEquals(ERRO_FUTURO, lancar(listOf(inicio), dia, FIM, dia.atTime(18, 0), agora) { _, _, _ -> chamou = true })
-        assertEquals(ERRO_FUTURO, corrigir(listOf(inicio), inicio, dia.atTime(10, 1), agora) { _, _ -> chamou = true })
+        assertEquals(ERRO_FUTURO, lancar(listOf(inicio), dia, FIM, LocalTime.of(18, 0), agora) { _, _, _ -> chamou = true })
+        assertEquals(ERRO_FUTURO, corrigir(listOf(inicio), inicio, LocalTime.of(10, 1), agora) { _, _ -> chamou = true })
         assertEquals(false, chamou)
-        assertNull(lancar(listOf(inicio), dia, FIM, agora, agora) { _, _, _ -> chamou = true }) // exatamente agora vale
+        assertNull(lancar(listOf(inicio), dia, FIM, agora.toLocalTime(), agora) { _, _, _ -> chamou = true }) // exatamente agora vale
         assertEquals(true, chamou)
+    }
+
+    // D38
+
+    @Test fun horaMenorQueAAnteriorValeParaODiaSeguinte() {
+        val inicio = com.horologium.app.domain.Batida("i", dia, INICIO, dia.atTime(22, 0))
+        val madrugada = dia.plusDays(1).atTime(7, 0)
+        val gravados = mutableListOf<LocalDateTime>()
+        assertNull(lancar(listOf(inicio), dia, FIM, LocalTime.of(6, 0), madrugada) { _, _, h -> gravados += h })
+        assertEquals(ERRO_FUTURO, lancar(listOf(inicio), dia, FIM, LocalTime.of(7, 1), madrugada) { _, _, h -> gravados += h })
+        val fim = com.horologium.app.domain.Batida("f", dia, FIM, dia.plusDays(1).atTime(6, 0))
+        assertNull(corrigir(listOf(inicio, fim), fim, LocalTime.of(23, 0), madrugada) { _, h -> gravados += h })
+        assertEquals(ERRO_ORDEM, corrigir(listOf(inicio, fim), inicio, LocalTime.of(7, 0), madrugada) { _, h -> gravados += h })
+        assertEquals(listOf(dia.plusDays(1).atTime(6, 0), dia.atTime(23, 0)), gravados)
+    }
+
+    @Test fun batidaNoDiaSeguinteEMarcadaNaTelaENoLapis() {
+        abrir()
+        rule.onNodeWithText("(dia seguinte)").assertDoesNotExist()
+        val (inicio, fim) = batidas()
+        runBlocking { repo.corrigirBatida(inicio.id, dia.atTime(16, 0)); repo.corrigirBatida(fim.id, dia.plusDays(1).atTime(1, 0)) }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("(dia seguinte)")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Corrigir Fim do expediente, 01:00 (dia seguinte)").assertExists()
     }
 
     @Test fun abonoExigeMotivoEGrava() {

@@ -8,6 +8,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 
 ## O que faz
 - Um botão acompanha o dia: iniciar, intervalo, retorno, finalizar.
+- Turno que passa da meia-noite conta no dia em que começou.
 - Escala por dia da semana, tolerância e limites configuráveis. Mudar a escala não altera dias já trabalhados.
 - Feriados: os nacionais num toque, mais os que você cadastrar. Contam como folga.
 - Abono com motivo, correção de horário e lançamento retroativo.
@@ -19,7 +20,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **297 testes:** 184 no Android, 75 na web e 38 no banco.
+- **325 testes:** 203 no Android, 84 na web e 38 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -93,7 +94,6 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - A versão web só funciona com internet: se uma gravação falhar, nada muda na tela e aparece um aviso. A sessão fica guardada no navegador (localStorage).
 - A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.
 - Girar a tela durante o login cancela e desloga (sem perda de dados); basta entrar de novo.
-- Jornada que cruza a meia-noite só pode ser registrada por lançamento retroativo.
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).
 - Limites de violação não têm liga/desliga na UI (todos ativos).
 - Sessão do Supabase guardada em SharedPreferences sem criptografia (backup do Android desativado).

@@ -12,9 +12,11 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.domain.Abono
+import com.horologium.app.domain.Batida
 import com.horologium.app.domain.ConfigApp
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.Periodo
+import com.horologium.app.domain.TipoBatida
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +62,25 @@ class RelatorioPdfTest {
         val palavras = motivo.split(Regex("\\s+"))
         val doMotivo = desenhado.filter { t -> t.isNotEmpty() && t.split(' ').all { it in palavras } }
         assertEquals(palavras, doMotivo.flatMap { it.split(' ') })
+    }
+
+    /** D38: "06:00 (+1)" cabe na coluna sem encostar na seguinte. */
+    @Test fun horaDoDiaSeguinte_cabeNaColuna() {
+        val dia = ano.inicio
+        val horas = listOf(dia.atTime(20, 0)) + listOf(0, 4, 8).map { dia.plusDays(1).atTime(it, 0) }
+        val batidas = TipoBatida.entries.zip(horas) { t, h -> Batida(t.name, dia, t, h) }
+        val linhas = mutableListOf<MutableList<Triple<String, Float, Float>>>()
+        desenharRelatorio(Periodo(dia, dia), dia.plusDays(2), dados.copy(batidas = batidas)) {
+            object : Canvas() {
+                override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+                    if (linhas.lastOrNull()?.last()?.let { it.second < x } != true) linhas += mutableListOf<Triple<String, Float, Float>>()
+                    linhas.last() += Triple(text, x, x + paint.measureText(text))
+                }
+                override fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) = Unit
+            }
+        }
+        assertEquals(3, linhas.flatten().count { it.first.endsWith(" (+1)") })
+        linhas.forEach { l -> l.zipWithNext { a, b -> assertTrue("${a.first} encosta em ${b.first}", a.third + 1f < b.second) } }
     }
 
     @Test fun salvar_uriInvalidaOuErroNaEscrita_falhaSemLancarExcecao() {

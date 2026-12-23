@@ -16,19 +16,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horologium.app.domain.*
+import com.horologium.app.ui.agoraPorMinuto
 import com.horologium.app.ui.fm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.theme.Horologium
-import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
 import com.horologium.app.ui.Chip
@@ -49,7 +49,7 @@ fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
     val horas = semana.sumOf { it.trabalhadoMin }
     val saldo = semana.sumOf { it.saldoMin }
     // Tick de minuto como na Home: a linha de hoje sem FIM mostra o trabalhado ao vivo.
-    val agora by produceState(LocalDateTime.now()) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000); value = LocalDateTime.now() } }
+    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now())
 
     Folha(fechar) {
         Cabecalho("Esta semana", intervaloSemana(semana.first().data, semana.last().data), fechar)

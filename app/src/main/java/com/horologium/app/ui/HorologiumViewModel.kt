@@ -9,12 +9,10 @@ import com.horologium.app.HorologiumApplication
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,10 +21,6 @@ import java.time.LocalDateTime
 
 class HorologiumViewModel(private val repo: HorologiumRepository) : ViewModel() {
     val dados: StateFlow<Dados?> = repo.dados.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    // Tick de minuto basta para notar a virada do dia; StateFlow só reemite quando a data muda.
-    val hoje: StateFlow<LocalDate> = flow { while (true) { emit(LocalDate.now()); delay(60_000) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalDate.now())
 
     private val _mensagem = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val mensagem: SharedFlow<String> = _mensagem

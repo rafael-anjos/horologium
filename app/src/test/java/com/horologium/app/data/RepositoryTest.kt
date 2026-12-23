@@ -154,13 +154,13 @@ class RepositoryTest {
 
     /** D34: só a primeira mudança guarda a regra antiga, e sem dia realizado não há o que guardar. */
     @Test fun mudarEscalaOuToleranciaGuardaARegraDosDiasJaRealizados() = runTest {
-        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 420, false), hoje = dia)
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 420, false), agora = h(8))
         assertTrue(repo.dados.first().escalaAnterior.isEmpty()) // conta nova ainda acertando a escala
 
         repo.lancarBatida(dia, INICIO, h(8)); repo.lancarBatida(dia, FIM, h(15))
         val terca = dia.plusDays(1)
-        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), hoje = terca)
-        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 330, false), hoje = terca)
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), agora = terca.atTime(8, 0))
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 330, false), agora = terca.atTime(8, 0))
         val d = repo.dados.first()
         assertEquals(listOf(RegraEscala(EscalaDia(DayOfWeek.MONDAY, 420, false), dia, 0)), d.escalaAnterior)
         assertEquals(0, resumos(Periodo(dia, dia), terca, d).single().saldoMin)
@@ -168,7 +168,7 @@ class RepositoryTest {
         assertEquals(1, fila().count { it.first == "escala_anterior" })
         assertTrue(Triple("escala_anterior", "1|$dia", OpSync.UPSERT) in fila())
 
-        repo.salvarConfig(ConfigApp(toleranciaMin = 10), hoje = terca)
+        repo.salvarConfig(ConfigApp(toleranciaMin = 10), agora = terca.atTime(8, 0))
         assertEquals(7, repo.dados.first().escalaAnterior.size)
         assertTrue(repo.dados.first().escalaAnterior.all { it.toleranciaMin == 0 })
         assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.salvarConfig(ConfigApp(toleranciaMin = 61)) } }
@@ -177,8 +177,54 @@ class RepositoryTest {
     /** Jornada de hoje já encerrada também é dia realizado. */
     @Test fun mudarEscalaDepoisDoFimNaoMudaHoje() = runTest {
         repo.lancarBatida(dia, INICIO, h(8)); repo.lancarBatida(dia, FIM, h(16))
-        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), hoje = dia)
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), agora = h(17))
         assertEquals(0, resumos(Periodo(dia, dia), dia, repo.dados.first()).single().saldoMin)
+    }
+
+    // D38
+
+    @Test fun jornadaNoturnaInteiraPeloBotaoFicaNoDiaEmQueComecou() = runTest {
+        val dia2 = dia.plusDays(1)
+        repo.baterPonto(INICIO, h(22))
+        repo.baterPonto(SAIDA_ALMOCO, dia2.atTime(2, 0))
+        repo.baterPonto(RETORNO, dia2.atTime(3, 0))
+        repo.baterPonto(FIM, dia2.atTime(6, 0))
+        assertEquals(List(4) { dia }, repo.dados.first().batidas.map { it.dataJornada })
+        assertEquals(dia2, repo.baterPonto(INICIO, dia2.atTime(22, 0)).dataJornada) // a de ontem terminou
+    }
+
+    @Test fun iniciarNovoDiaGravaHojeEDesfazerDevolveAJornadaDeOntem() = runTest {
+        val dia2 = dia.plusDays(1)
+        repo.baterPonto(INICIO, h(18))
+        val novo = repo.baterPonto(INICIO, dia2.atTime(8, 0))
+        assertEquals(dia2, novo.dataJornada)
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.baterPonto(INICIO, dia2.atTime(8, 1)) } }
+        repo.excluirBatida(novo.id)
+        assertEquals(dia, repo.baterPonto(FIM, dia2.atTime(8, 2)).dataJornada)
+    }
+
+    /** O toque recalcula a jornada: tela antiga que ainda oferece "Finalizar" depois das 16 h não grava nada. */
+    @Test fun finalizarDepoisDe16hNaoGrava() = runTest {
+        repo.baterPonto(INICIO, h(18))
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.baterPonto(FIM, dia.plusDays(1).atTime(10, 0)) } }
+        assertEquals(1, repo.dados.first().batidas.size)
+    }
+
+    @Test fun limiteDe16hSoAoLancarOuCorrigir() = runTest {
+        val i = repo.baterPonto(INICIO, h(5))
+        val f = repo.baterPonto(FIM, h(22)) // 17 h pelo botão, no mesmo dia: nunca recusar uma batida real
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.corrigirBatida(f.id, h(23)) } }
+        repo.corrigirBatida(i.id, h(6))
+        repo.corrigirBatida(f.id, h(21))
+        assertEquals(listOf(h(6), h(21)), repo.dados.first().batidas.map { it.horario })
+    }
+
+    /** D34 na madrugada: a jornada de ontem em andamento ainda não é dia realizado. */
+    @Test fun mudarEscalaDeMadrugadaNaoCongelaAJornadaEmAndamento() = runTest {
+        repo.lancarBatida(dia.minusDays(3), INICIO, dia.minusDays(3).atTime(8, 0))
+        repo.baterPonto(INICIO, h(22))
+        repo.salvarEscala(EscalaDia(DayOfWeek.MONDAY, 360, false), agora = dia.plusDays(1).atTime(1, 0))
+        assertEquals(listOf(dia.minusDays(1)), repo.dados.first().escalaAnterior.map { it.ate })
     }
 
     // D37

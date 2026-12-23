@@ -42,6 +42,7 @@ import com.horologium.app.ui.Botao
 import com.horologium.app.ui.Campo
 import com.horologium.app.ui.Chip
 import com.horologium.app.ui.IcFlag
+import com.horologium.app.ui.horaDe
 import com.horologium.app.ui.IcFood
 import com.horologium.app.ui.IcPlay
 import com.horologium.app.ui.IcPlus
@@ -59,19 +60,24 @@ import java.time.LocalTime
 internal const val ERRO_ORDEM = "Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes."
 internal const val ERRO_FUTURO = "Horário ainda não chegou."
 
+// A ordem vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
+// Horário futuro faria o dia de hoje entrar no saldo antes do FIM real (D3).
+private fun erroDeHorario(jornada: List<Batida>, novo: LocalDateTime, agora: LocalDateTime) =
+    if (!jornadaValida(jornada)) ERRO_ORDEM else if (novo > agora) ERRO_FUTURO else null
+
 // O snackbar do Scaffold fica atrás do sheet: valida aqui e só chama a ação se a sequência continuar válida.
 /** Devolve a mensagem de erro, ou null depois de chamar [acao]. */
-// Horário futuro faria o dia de hoje entrar no saldo antes do FIM real (D3).
-internal fun corrigir(bs: List<Batida>, b: Batida, novo: LocalDateTime, agora: LocalDateTime, acao: (String, LocalDateTime) -> Unit): String? {
-    if (novo > agora) return ERRO_FUTURO
-    if (!sequenciaValida(bs.map { if (it.id == b.id) it.copy(horario = novo) else it })) return ERRO_ORDEM
+internal fun corrigir(bs: List<Batida>, b: Batida, hora: LocalTime, agora: LocalDateTime, acao: (String, LocalDateTime) -> Unit): String? {
+    val outras = bs.filter { it.id != b.id }
+    val novo = horarioNaJornada(b.dataJornada, b.tipo, hora, outras)
+    erroDeHorario(outras + b.copy(horario = novo), novo, agora)?.let { return it }
     acao(b.id, novo)
     return null
 }
 
-internal fun lancar(bs: List<Batida>, data: LocalDate, tipo: TipoBatida, novo: LocalDateTime, agora: LocalDateTime, acao: (LocalDate, TipoBatida, LocalDateTime) -> Unit): String? {
-    if (novo > agora) return ERRO_FUTURO
-    if (!sequenciaValida(bs + Batida("", data, tipo, novo))) return ERRO_ORDEM
+internal fun lancar(bs: List<Batida>, data: LocalDate, tipo: TipoBatida, hora: LocalTime, agora: LocalDateTime, acao: (LocalDate, TipoBatida, LocalDateTime) -> Unit): String? {
+    val novo = horarioNaJornada(data, tipo, hora, bs)
+    erroDeHorario(bs + Batida("", data, tipo, novo), novo, agora)?.let { return it }
     acao(data, tipo, novo)
     return null
 }
@@ -153,20 +159,21 @@ fun DiaSheet(
             bs.forEachIndexed { k, b ->
                 val editando = (edicao as? Edicao.Corrigir)?.b?.id == b.id
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp)).background(if (editando) c.soft else Color.Transparent),
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp)).background(if (editando) c.soft else Color.Transparent).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Selo(iconeBatida(b.tipo), tam = 40.dp)
                     Column(Modifier.weight(1f)) {
                         Text(nomeBatida(b.tipo))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${k + 1}ª batida", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            if (b.diaSeguinte) Text("(dia seguinte)", style = MaterialTheme.typography.bodySmall, color = c.muted)
                             if (b.editada) Chip("editada")
                         }
                     }
                     Text(hhmm(b.horario))
                     IconButton({ erro = null; abonando = false; edicao = Edicao.Corrigir(b) }, Modifier.size(48.dp)) {
-                        Icon(IcPen, "Corrigir ${nomeBatida(b.tipo)}, ${hhmm(b.horario)}", tint = c.accT, modifier = Modifier.size(20.dp))
+                        Icon(IcPen, "Corrigir ${nomeBatida(b.tipo)}, ${horaDe(b)}", tint = c.accT, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -192,13 +199,13 @@ fun DiaSheet(
     when (val e = edicao) {
         is Edicao.Corrigir -> HorarioDialog("Corrigir ${nomeBatida(e.b.tipo)}", e.b.horario.toLocalTime(), emptyList(), { edicao = null }) { _, hora ->
             edicao = null
-            erro = corrigir(bs, e.b, e.b.horario.toLocalDate().atTime(hora), LocalDateTime.now(), corrigirBatida)
+            erro = corrigir(bs, e.b, hora, LocalDateTime.now(), corrigirBatida)
         }
         Edicao.Lancar -> HorarioDialog(
             "Lançar batida", bs.lastOrNull()?.horario?.toLocalTime()?.plusHours(1) ?: LocalTime.of(8, 0), proximas, { edicao = null },
         ) { tipo, hora ->
             edicao = null
-            erro = lancar(bs, data, tipo ?: return@HorarioDialog, data.atTime(hora), LocalDateTime.now(), lancarBatida)
+            erro = lancar(bs, data, tipo ?: return@HorarioDialog, hora, LocalDateTime.now(), lancarBatida)
         }
         null -> Unit
     }

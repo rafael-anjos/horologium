@@ -31,7 +31,9 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 4.4 Violações: tipos fixos, usuário ajusta o limite. App avisa toda vez que uma jornada descumpre um limite.
 - Almoço acima de X (padrão 2h). Almoço abaixo de X (padrão 1h). Extra por jornada acima de X (padrão 2h).
 4.5 Batidas: após o início, o usuário escolhe a próxima: saída para almoço ou finalizar. Sábado (início e fim) e semana (4 batidas) usam o mesmo mecanismo.
-- Jornada sem finalizar: no dia seguinte o app avisa. Enquanto isso, o dia conta só intervalos fechados.
+- Jornada sem finalizar: no dia seguinte (D38: quando ela deixa de estar em andamento) o app avisa. Enquanto isso, o dia conta só intervalos fechados.
+- **D38. A jornada pertence ao dia em que começou.** Enquanto a de ontem tem início, não tem fim, começou há menos de 16 h e hoje não tem batida, ela é o "hoje" do app inteiro: botão, saldo, avisos, telas e D34. O dia real de hoje fica como futuro. O relógio e a data do card continuam reais, com "Jornada iniciada ontem" e o botão "Iniciar novo dia", que grava o início hoje e deixa a de ontem sem finalizar; desfazer essa batida devolve a jornada de ontem. Nada disso é gravado: `jornadaAtual` calcula na virada do dia, ao completar 16 h, ao voltar ao app e a cada mudança nos dados. No toque, data da jornada e horário saem do mesmo instante.
+- D38, lançar e corrigir: a hora menor ou igual à da batida anterior vale para o dia seguinte, com no máximo 16 h (inclusive) do início à última batida; fora disso, erro de ordem. Só a batida corrigida muda: se corrigir o início deixar as outras fora de ordem, a correção é recusada. O limite não vale para o botão nem para o que já está gravado. Batida em outra data aparece com "(dia seguinte)" e, no relatório, com ` (+1)`.
 - O usuário pode alterar o horário de qualquer batida e lançar finalização retroativa. O dia é recalculado.
 - Toda batida alterada ou lançada retroativamente recebe a marca "editada".
 4.6 Relatório:

@@ -155,7 +155,7 @@ class SyncTest {
     /** D34: o histórico da escala e a tolerância vão para a nuvem e voltam iguais em outro aparelho. */
     @Test fun escalaAnteriorEToleranciaVaoEVoltam() = runTest {
         repo.lancarBatida(dia, INICIO, dia.atTime(8, 0))
-        repo.salvarConfig(ConfigApp(toleranciaMin = 15), hoje = dia.plusDays(1))
+        repo.salvarConfig(ConfigApp(toleranciaMin = 15), agora = dia.plusDays(1).atTime(8, 0))
         val antes = repo.dados.first()
         val f = Fake()
         assertTrue(processarFila(dao, f, uid))

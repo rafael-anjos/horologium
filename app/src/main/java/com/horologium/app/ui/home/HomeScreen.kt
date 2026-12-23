@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +49,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horologium.app.domain.*
 import com.horologium.app.domain.TipoBatida.*
 import com.horologium.app.ui.Botao
@@ -94,11 +95,13 @@ import com.horologium.app.ui.IcRet
 import com.horologium.app.ui.MESES_CURTOS
 import com.horologium.app.ui.Selo
 import com.horologium.app.ui.Sheet
+import com.horologium.app.ui.agoraPorMinuto
 import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
 import com.horologium.app.ui.faseInfinita
 import com.horologium.app.ui.fm
 import com.horologium.app.domain.hhmm
+import com.horologium.app.ui.horaDe
 import com.horologium.app.ui.mes
 import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
@@ -109,7 +112,6 @@ import com.horologium.app.ui.theme.HorologiumColors
 import com.horologium.app.ui.theme.LocalHorologiumColors
 import java.time.LocalDate
 import java.time.LocalDateTime
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Ícones do <defs> do protótipo.
@@ -127,15 +129,6 @@ private val IcInboxF = cheio("inbox-f", "M7.3 3h9.4a2 2 0 0 1 1.8 1.1L22 11v7a3 
 private val Mola = CubicBezierEasing(.34f, 1.7f, .5f, 1f)
 
 private val fd20 = Display.copy(fontSize = 20.sp, lineHeight = 22.sp)
-
-/** Atualiza a cada [passoMs], alinhado à virada do minuto. */
-@Composable
-private fun rememberAgora(passoMs: Long) = produceState(LocalDateTime.now()) {
-    while (true) {
-        value = LocalDateTime.now()
-        delay(passoMs - System.currentTimeMillis() % passoMs)
-    }
-}
 
 @Composable
 fun HomeScreen(
@@ -168,7 +161,7 @@ fun HomeScreen(
         val hero = Horologium.colors.noHero()
         CompositionLocalProvider(LocalHorologiumColors provides hero, LocalContentColor provides hero.ink) {
             CardHoje(d, hoje) { tipo ->
-                baterPonto(tipo) { b -> avisar("Batida registrada às ${hhmm(b.horario)}") { excluirBatida(b.id) } }
+                baterPonto(tipo) { b -> avisar("Batida registrada às ${horaDe(b)}") { excluirBatida(b.id) } }
             }
         }
         Stats(remember(dias) { resumoPeriodo(dias) })
@@ -187,19 +180,21 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
     val proximas = remember(bs) { proximasBatidas(bs) }
     val dia = remember(d, hoje) { resumos(Periodo(hoje, hoje), hoje, d).single() }
     val encerrada = proximas.isEmpty()
-    val agora by rememberAgora(60_000) // relógio e trabalhadas: só este card recompõe, por minuto
+    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now()) // relógio e trabalhadas: só este card recompõe, por minuto
     val vivo = trabalhadoAoVivoMin(bs, agora)
+    val data = agora.toLocalDate() // a do relógio, sempre real; [hoje] é a da jornada (D38)
+    val deOntem = hoje < data && bs.isNotEmpty() && bs.none { it.tipo == FIM }
 
     Column(Modifier.fillMaxWidth().card(c).padding(21.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
-                Text(nomeDia(hoje.dayOfWeek), color = c.muted)
+                Text(nomeDia(data.dayOfWeek), color = c.muted)
                 Relogio(hhmm(agora))
-                Text("${hoje.dayOfMonth} de ${mes(hoje)} de ${hoje.year}", color = c.muted)
+                Text("${data.dayOfMonth} de ${mes(data)} de ${data.year}", color = c.muted)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(fm(vivo), style = fd20)
-                Text("trabalhadas hoje", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text(if (deOntem) "trabalhadas" else "trabalhadas hoje", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 if (encerrada) {
                     val s = dia.saldoMin
                     Chip(
@@ -209,6 +204,7 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
                 }
             }
         }
+        if (deOntem) Chip("Jornada iniciada ontem", c.ink, fundo = c.soft)
         if (bs.isNotEmpty()) Timeline(bs, encerrada)
         if (encerrada) Botao("Jornada encerrada", null, Modifier.fillMaxWidth(), habilitado = false) {}
         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,6 +217,7 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
                 }
             }
         }
+        if (deOntem) Botao("Iniciar novo dia", IcPlay, Modifier.fillMaxWidth(), suave = true) { bater(INICIO) }
     }
 }
 
@@ -241,13 +238,12 @@ private fun nome(t: TipoBatida) = when (t) { INICIO -> "Início"; SAIDA_ALMOCO -
 @Composable
 private fun Timeline(bs: List<Batida>, encerrada: Boolean) {
     // Chave estável por batida: só o checkpoint novo anima ao surgir. O pendente não tem hora embaixo (D28).
-    val nos = bs.map { Triple(it.id, hhmm(it.horario), "${nome(it.tipo)} às ${hhmm(it.horario)}") } +
-        if (encerrada) emptyList() else listOf(Triple("pendente", null, "Próxima batida ainda não registrada"))
+    val nos: List<Pair<String, Batida?>> = bs.map { it.id to it } + if (encerrada) emptyList() else listOf("pendente" to null)
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-        nos.forEachIndexed { k, (id, hora, desc) ->
+        nos.forEachIndexed { k, (id, b) ->
             key(id) {
-                if (k > 0) Trecho(pendente = hora == null)
-                if (hora == null) Pendente(desc) else Checkpoint(hora, desc)
+                if (k > 0) Trecho(pendente = b == null)
+                if (b == null) Pendente("Próxima batida ainda não registrada") else Checkpoint(b)
             }
         }
     }
@@ -283,7 +279,8 @@ private fun Pendente(desc: String) {
 
 /** D31: depois que a linha chega, o ponto salta com um eco e a hora é carimbada. */
 @Composable
-private fun Checkpoint(hora: String, desc: String) {
+private fun Checkpoint(b: Batida) {
+    val desc = "${nome(b.tipo)} às ${horaDe(b)}"
     val c = Horologium.colors
     val salto = remember { Animatable(0f) }
     val eco = remember { Animatable(0f) }
@@ -305,13 +302,15 @@ private fun Checkpoint(hora: String, desc: String) {
             },
         )
         Text(
-            hora, style = MaterialTheme.typography.bodyMedium, color = c.ink,
+            hhmm(b.horario), style = MaterialTheme.typography.bodyMedium, color = c.ink,
             modifier = Modifier.graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha // sem camada própria: ampliada, a hora não é cortada
                 val v = carimbo.value
                 alpha = v.coerceIn(0f, 1f); scaleX = 2.4f - 1.4f * v; scaleY = scaleX; rotationZ = -14f * (1 - v)
             },
         )
+        // Largura 0: o texto não afasta o ponto das linhas ao lado.
+        if (b.diaSeguinte) Text("(dia\nseguinte)", Modifier.width(0.dp).wrapContentWidth(unbounded = true), style = MaterialTheme.typography.bodySmall, color = c.muted, textAlign = TextAlign.Center)
     }
 }
 

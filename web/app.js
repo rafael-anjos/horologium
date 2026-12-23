@@ -2,7 +2,7 @@
 // D22: nada dinâmico entra por innerHTML. Tudo é montado por h()/textContent.
 import {
   montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
-  regraEm, regrasAGuardar, nacionaisQueFaltam, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO,
+  regraEm, regrasAGuardar, nacionaisQueFaltam, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO, jornadaAtual, horarioNaJornada, jornadaValida, diaSeguinte,
 } from './calculo.js';
 import { criarCeu } from './ceu.js';
 
@@ -49,6 +49,7 @@ const MF = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
 const fm = m => (m < 0 ? '−' : '') + Math.floor(Math.abs(m) / 60) + 'h' + String(Math.abs(m) % 60).padStart(2, '0');
 const sg = m => (m > 0 ? '+' : '') + fm(m);
 const hhmm = t => t.slice(11, 16);
+const horaDe = b => hhmm(b.horario) + (diaSeguinte(b) ? ' (dia seguinte)' : ''); // D38
 const dia = iso => +iso.slice(8, 10), mesN = iso => +iso.slice(5, 7), anoN = iso => +iso.slice(0, 4);
 const mes = iso => MF[mesN(iso) - 1];
 const nomeDia = iso => DIAS[diaSemana(iso) - 1];
@@ -76,7 +77,8 @@ const ERRO_ATUALIZAR = 'Não foi possível atualizar. Verifique a conexão.';
 const TABELAS = ['escala_dia', 'escala_anterior', 'batida', 'abono', 'feriado', 'config_violacao', 'aviso_lido', 'config_app'];
 const CHAVE = { batida: ['id'], abono: ['data'], feriado: ['data'], escala_dia: ['dia_semana'], escala_anterior: ['dia_semana', 'ate'], config_violacao: ['tipo'], aviso_lido: ['tipo', 'data_jornada'], config_app: [] };
 const CONFLITO = t => t === 'batida' ? 'id' : ['user_id', ...CHAVE[t]].join(','); // igual ao Sync.kt
-let uid = null, email = '', L = null, d = null, hoje = agoraLocal().slice(0, 10);
+// D38: [hoje] é a data da jornada em andamento; [dataReal], a do relógio. Os dois saem juntos de atualizar().
+let uid = null, email = '', L = null, d = null, dataReal = agoraLocal().slice(0, 10), hoje = dataReal;
 const ui = { aba: 'home', sel: null, busca: 'Mês', flt: 'Todos', hd: null, hm: null, ha: null, hi: null, hf: null, fd: null, fn: '', ft: false };
 
 /* ---------- toast ---------- */
@@ -155,11 +157,14 @@ const linhaBatida = b => ({ id: b.id, data_jornada: b.dataJornada, tipo: b.tipo,
 
 // Ações: mesmas regras e mensagens do HorologiumRepository.
 async function gravarBatida(b) {
-  exigir(sequenciaValida(doDia(b.dataJornada).filter(x => x.id !== b.id).concat(b)), 'Ordem de batidas inválida para este dia');
+  // D38: o limite de 16 h só vale ao lançar ou corrigir.
+  exigir((b.editada ? jornadaValida : sequenciaValida)(doDia(b.dataJornada).filter(x => x.id !== b.id).concat(b)), 'Ordem de batidas inválida para este dia');
   await gravar('batida', linhaBatida(b));
 }
 async function baterPonto(tipo) {
-  const agora = agoraLocal(), data = agora.slice(0, 10); // D11 + D21: relógio local, segundos inteiros
+  const agora = agoraLocal(); // D21: relógio local, segundos inteiros
+  // D38: início é sempre no dia do toque ("Iniciar novo dia"); as outras seguem a jornada em andamento.
+  const data = tipo === 'INICIO' ? agora.slice(0, 10) : jornadaAtual(agora, d.batidas);
   exigir(proximasBatidas(doDia(data)).includes(tipo), 'Essa batida não é a próxima do dia');
   const b = { id: crypto.randomUUID(), dataJornada: data, tipo, horario: agora, editada: false };
   await gravarBatida(b);
@@ -245,6 +250,8 @@ visualSalvo();
 function atualizar() {
   if (!L) return;
   d = montarDados(L);
+  const agora = agoraLocal();
+  dataReal = agora.slice(0, 10); hoje = jornadaAtual(agora, d.batidas);
   const { tema, paleta } = d.config;
   // D31: com o app já na tela, a cor nova se abre a partir do toque.
   const trocou = !$('#app').hidden && (tema !== visual.tema || paleta !== visual.paleta);
@@ -274,7 +281,7 @@ function renderHome() {
   const prox = proximasBatidas(bs), encerrada = prox.length === 0;
   const r0 = resumos({ inicio: hoje, fim: hoje }, hoje, d)[0];
   const vivo = trabalhadoAoVivoMin(bs, agoraLocal());
-  const s = r0.saldoMin;
+  const s = r0.saldoMin, deOntem = hoje < dataReal;
 
   const botao = (tipo) => {
     const [txt, icone, suave] = { INICIO: ['Iniciar expediente', 'play'], SAIDA_ALMOCO: ['Intervalo', 'food', true], RETORNO: ['Retorno', 'ret'], FIM: ['Finalizar', 'flag'] }[tipo];
@@ -285,16 +292,17 @@ function renderHome() {
   let tl = null;
   if (bs.length) {
     const nova = k => pop && k === bs.length - 1;
-    const nos = bs.map((b, k) => h('span', { class: 'tn' + (nova(k) ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${hhmm(b.horario)}` }, h('i'), h('b', {}, hhmm(b.horario))));
+    const nos = bs.map((b, k) => h('span', { class: 'tn' + (nova(k) ? ' pop' : ''), role: 'img', 'aria-label': `${NO_TL[b.tipo]} às ${horaDe(b)}` }, h('i'), h('b', {}, hhmm(b.horario)), diaSeguinte(b) && h('small', {}, '(dia seguinte)')));
     if (!encerrada) nos.push(h('span', { class: 'tn p', role: 'img', 'aria-label': 'Próxima batida ainda não registrada' }, h('i')));
     tl = h('div', { class: 'tl', role: 'group', 'aria-label': 'Linha do tempo da jornada' }, nos.flatMap((n, k) => k ? [h('span', { class: 'ln' + (!encerrada && k === nos.length - 1 ? ' d' : nova(k) ? ' nova' : '') }), n] : [n]));
   }
   const hojeCard = card('col hero', h('div', { class: 'row sb', style: 'align-items:flex-start' },
-    h('div', { class: 'col' }, h('span', { class: 'muted' }, nomeDia(hoje)), h('span', { class: 'time', id: 'now' }), h('span', { class: 'muted' }, `${dia(hoje)} de ${mes(hoje)} de ${anoN(hoje)}`)),
+    h('div', { class: 'col' }, h('span', { class: 'muted' }, nomeDia(dataReal)), h('span', { class: 'time', id: 'now' }), h('span', { class: 'muted' }, `${dia(dataReal)} de ${mes(dataReal)} de ${anoN(dataReal)}`)),
     h('div', { class: 'col', style: 'align-items:flex-end;text-align:right;gap:2px' },
-      h('span', { id: 'wkt', class: 'n20' }, fm(vivo)), h('span', { class: 'cap' }, 'trabalhadas hoje'),
+      h('span', { id: 'wkt', class: 'n20' }, fm(vivo)), h('span', { class: 'cap' }, deOntem ? 'trabalhadas' : 'trabalhadas hoje'),
       encerrada && chip(s > 0 ? 'Hora extra ' + sg(s) : s < 0 ? 'Hora falta ' + sg(s) : 'Jornada cumprida', cor(s), 'margin-top:4px'))),
-  tl, botoes);
+  deOntem && chip('Jornada iniciada ontem', '', 'align-self:flex-start'), tl, botoes,
+  deOntem && h('button', { class: 'btn soft', on: { click: () => bater('INICIO') } }, ic('play'), 'Iniciar novo dia'));
   hojeCard.style.gap = '14px';
 
   const p = periodo(d.config, hoje), dias = resumos(p, hoje, d), rp = resumoPeriodo(dias);
@@ -348,7 +356,7 @@ let pop = false;
 function tick() {
   if (!d) return;
   const agora = agoraLocal();
-  if (agora.slice(0, 10) !== hoje) { hoje = agora.slice(0, 10); return atualizar(); } // virou o dia
+  if (agora.slice(0, 10) !== dataReal || jornadaAtual(agora, d.batidas) !== hoje) return atualizar(); // virou o dia, ou a jornada de ontem completou 16 h
   const n = $('#now'), hm = hhmm(agora); if (n && n.textContent !== hm) n.replaceChildren(hm.slice(0, 2), h('span', { class: 'dp' }, ':'), hm.slice(3));
   const vivo = trabalhadoAoVivoMin(doDia(hoje), agora);
   const w = $('#wkt'); if (w) w.textContent = fm(vivo);
@@ -361,7 +369,7 @@ async function bater(tipo) {
   pop = false;
   if (!ok) return;
   navigator.vibrate && navigator.vibrate(12);
-  toast('Batida registrada às ' + hhmm(b.horario), () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
+  toast('Batida registrada às ' + horaDe(b), () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
 }
 function semana() {
   const dom = somarDias(hoje, -(diaSemana(hoje) % 7));
@@ -418,9 +426,9 @@ function abrirDia(data, from) {
     const linhas = bs.length ? bs.map((b, k) => h('div', { class: 'row bat' + (est.edicao?.b?.id === b.id ? ' editando' : '') },
       h('span', { class: 'ic' }, ic(ICONE_BATIDA[b.tipo])),
       h('span', { class: 'col', style: 'flex:1' }, h('span', {}, NOME_BATIDA[b.tipo]),
-        h('span', { class: 'row', style: 'gap:6px' }, h('span', { class: 'cap' }, `${k + 1}ª batida`), b.editada && chip('editada'))),
+        h('span', { class: 'row', style: 'gap:0 6px;flex-wrap:wrap' }, h('span', { class: 'cap' }, `${k + 1}ª batida`), diaSeguinte(b) && h('span', { class: 'cap' }, '(dia seguinte)'), b.editada && chip('editada'))),
       h('span', {}, hhmm(b.horario)),
-      h('button', { class: 'ib nu', 'aria-label': `Corrigir ${NOME_BATIDA[b.tipo]}, ${hhmm(b.horario)}`, 'data-foco': 'pen' + b.id, on: { click: () => { abrirForm({ b }); focarEdicao(); } } }, ic('pen'))))
+      h('button', { class: 'ib nu', 'aria-label': `Corrigir ${NOME_BATIDA[b.tipo]}, ${horaDe(b)}`, 'data-foco': 'pen' + b.id, on: { click: () => { abrirForm({ b }); focarEdicao(); } } }, ic('pen'))))
       : [h('p', { class: 'muted', style: 'padding:12px 0' }, folga ? 'Dia de folga na escala.' : feriado ? 'Dia de feriado.' : abono ? 'Dia abonado.' : 'Nenhuma batida neste dia.')];
 
     let edicao = null;
@@ -432,11 +440,11 @@ function abrirDia(data, from) {
       const salvar = async () => {
         const hora = inp.value;
         if (!hora) { erro.textContent = 'Informe o horário.'; return; }
-        const novo = data + 'T' + hora + ':00', agora = agoraLocal();
-        if (novo > agora) { erro.textContent = ERRO_FUTURO; return; } // D3: horário futuro faria hoje entrar no saldo antes do FIM real
-        const tipo = corr ? corr.tipo : est.edicao.tipo;
-        const dia = corr ? bs.map(b => b.id === corr.id ? { ...b, horario: novo } : b) : bs.concat({ id: '', dataJornada: data, tipo, horario: novo });
-        if (!sequenciaValida(dia)) { erro.textContent = ERRO_ORDEM; return; }
+        const tipo = corr ? corr.tipo : est.edicao.tipo, outras = bs.filter(b => b.id !== corr?.id);
+        const novo = horarioNaJornada(data, tipo, hora, outras);
+        // A ordem vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
+        if (!jornadaValida(outras.concat({ dataJornada: data, tipo, horario: novo }))) { erro.textContent = ERRO_ORDEM; return; }
+        if (novo > agoraLocal()) { erro.textContent = ERRO_FUTURO; return; } // D3: horário futuro faria hoje entrar no saldo antes do FIM real
         if (await rodar(() => corr ? corrigirBatida(corr.id, novo) : lancarBatida(data, tipo, novo), erro)) { est.edicao = null; folhaAtual(true); }
       };
       edicao = h('div', { class: 'col', style: 'gap:10px' },
@@ -608,9 +616,9 @@ function renderHist() {
     const bs = r.batidas, temFim = bs.some(x => x.tipo === 'FIM'), aberta = r.estado === 'HOJE' && bs.length && !temFim;
     const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.situacao === 'ABONO' ? 'Abonado' : r.situacao === 'FOLGA' ? 'Folga' : r.situacao === 'FERIADO' ? 'Feriado' : 'Sem lançamento';
     const det = !bs.length ? ({ FOLGA: 'sem escala', FERIADO: 'dia de feriado', ABONO: 'dia abonado' }[r.situacao] || 'nenhuma batida')
-      : temFim ? `${hhmm(bs[0].horario)} – ${hhmm(bs[bs.length - 1].horario)}`
-      : aberta ? `${hhmm(bs[0].horario)} – em andamento`
-      : hhmm(bs[0].horario) + (bs.length > 1 ? ` – ${hhmm(bs[bs.length - 1].horario)}` : '') + ' · falta o fim';
+      : temFim ? `${horaDe(bs[0])} – ${horaDe(bs[bs.length - 1])}`
+      : aberta ? `${horaDe(bs[0])} – em andamento`
+      : horaDe(bs[0]) + (bs.length > 1 ? ` – ${horaDe(bs[bs.length - 1])}` : '') + ' · falta o fim';
     const c = r.estado === 'HOJE' && !temFim ? 'hoje' : r.saldoMin === 0 && r.estado === 'FOLGA' ? 'folga' : r.saldoMin === 0 && r.estado === 'FERIADO' ? 'feriado' : r.saldoMin === 0 && r.estado === 'ABONO' ? 'abono' : sg(r.saldoMin);
     return h('button', { 'data-dia': r.data, on: { click: e => abrirDia(r.data, e.currentTarget) } },
       h('span', { class: 'dt' + (r.data === hoje ? ' h' : '') }, String(dia(r.data)), h('small', {}, tres(r.data))),

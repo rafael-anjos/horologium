@@ -76,7 +76,7 @@ import com.horologium.app.ui.Selo
 import com.horologium.app.ui.Sheet
 import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
-import com.horologium.app.domain.hhmm
+import com.horologium.app.ui.horaDe
 import com.horologium.app.ui.mes
 import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
@@ -215,9 +215,9 @@ private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -
     }
     val detalhe = when {
         bs.isEmpty() -> when (r.situacao) { EstadoDia.FOLGA -> "sem escala"; EstadoDia.FERIADO -> "dia de feriado"; EstadoDia.ABONO -> "dia abonado"; else -> "nenhuma batida" }
-        temFim -> "${hhmm(bs.first().horario)} – ${hhmm(bs.last().horario)}"
-        aberta -> "${hhmm(bs.first().horario)} – em andamento"
-        else -> hhmm(bs.first().horario) + (if (bs.size > 1) " – ${hhmm(bs.last().horario)}" else "") + " · falta o fim"
+        temFim -> "${horaDe(bs.first())} – ${horaDe(bs.last())}"
+        aberta -> "${horaDe(bs.first())} – em andamento"
+        else -> horaDe(bs.first()) + (if (bs.size > 1) " – ${horaDe(bs.last())}" else "") + " · falta o fim"
     }
     val chip = when {
         r.estado == EstadoDia.HOJE && !temFim -> "hoje"

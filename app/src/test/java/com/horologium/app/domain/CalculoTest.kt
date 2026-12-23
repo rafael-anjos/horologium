@@ -504,6 +504,95 @@ class CalculoTest {
         )
     }
 
+    // jornada que passa da meia-noite (D38)
+
+    private fun noite(dia: LocalDate, tipo: TipoBatida, hhmm: String) = b(dia, tipo, hhmm).let { it.copy(horario = it.horario.plusDays(1)) }
+    private fun na(dia: LocalDate, tipo: TipoBatida, hhmm: String, outras: List<Batida>) = horarioNaJornada(dia, tipo, LocalTime.parse(hhmm), outras)
+
+    @Test fun jornadaAtual_viradaComJornadaAberta_segueOntemAteCompletar16h() {
+        val bs = listOf(b(seg, INICIO, "22:00"))
+        assertEquals(seg, jornadaAtual(seg.atTime(23, 59, 59), bs))
+        assertEquals(seg, jornadaAtual(ter.atStartOfDay(), bs))
+        assertEquals(seg, jornadaAtual(ter.atTime(6, 0), bs + noite(seg, SAIDA_ALMOCO, "02:00") + noite(seg, RETORNO, "03:00")))
+        assertEquals(seg, jornadaAtual(ter.atTime(13, 59, 59), bs))
+        assertEquals(ter, jornadaAtual(ter.atTime(14, 0), bs)) // 16 h exatas
+    }
+
+    @Test fun jornadaAtual_ontemEsquecidoFinalizadoOuHojeIniciado_eHoje() {
+        val aberta = b(seg, INICIO, "18:00")
+        val cedo = ter.atTime(7, 0)
+        assertEquals(ter, jornadaAtual(cedo, emptyList()))
+        assertEquals(ter, jornadaAtual(cedo, listOf(b(seg, INICIO, "08:00")))) // esquecida há mais de 16 h
+        assertEquals(seg, jornadaAtual(cedo, listOf(aberta)))
+        assertEquals(ter, jornadaAtual(cedo, listOf(aberta, noite(seg, FIM, "02:00"))))
+        assertEquals(ter, jornadaAtual(cedo, listOf(aberta, b(ter, INICIO, "07:00")))) // "Iniciar novo dia"
+        assertEquals(qua, jornadaAtual(qua.atTime(7, 0), listOf(aberta)))
+    }
+
+    @Test fun jornadaNoturna_naoViraFaltaNemSemFinalizarNaVirada() {
+        val agora = ter.atTime(1, 0)
+        val aberta = listOf(b(seg, INICIO, "22:00"))
+        val d = dados(aberta)
+        val hoje = jornadaAtual(agora, aberta)
+        assertEquals(Triple(EstadoDia.HOJE, 0, false), dia(seg, hoje, d).let { Triple(it.estado, it.saldoMin, it.semFinalizar) })
+        assertEquals(EstadoDia.FUTURO, dia(ter, hoje, d).estado)
+        assertEquals(emptyList<Aviso>(), avisos(hoje, d))
+        assertEquals(180, trabalhadoAoVivoMin(aberta, agora))
+
+        val semIntervalo = aberta + noite(seg, FIM, "06:00")
+        assertEquals(0, dia(seg, ter, dados(semIntervalo)).saldoMin)
+        val comIntervalo = aberta + noite(seg, SAIDA_ALMOCO, "02:00") + noite(seg, RETORNO, "03:00") + noite(seg, FIM, "06:00")
+        assertTrue(sequenciaValida(comIntervalo))
+        assertEquals(420, dia(seg, ter, dados(comIntervalo)).trabalhadoMin)
+    }
+
+    @Test fun horarioNaJornada_horaMenorOuIgualAAnteriorValeParaODiaSeguinte() {
+        val i = b(seg, INICIO, "22:00")
+        val s = noite(seg, SAIDA_ALMOCO, "02:00")
+        assertEquals(seg.atTime(8, 0), na(seg, INICIO, "08:00", emptyList()))
+        assertEquals(seg.atTime(23, 30), na(seg, SAIDA_ALMOCO, "23:30", listOf(i)))
+        assertEquals(ter.atTime(2, 0), na(seg, SAIDA_ALMOCO, "02:00", listOf(i)))
+        assertEquals(ter.atTime(22, 0), na(seg, SAIDA_ALMOCO, "22:00", listOf(i)))
+        assertEquals(ter.atTime(3, 0), na(seg, RETORNO, "03:00", listOf(i, s)))
+        assertEquals(listOf(false, true), listOf(i, s).map { it.diaSeguinte })
+    }
+
+    @Test fun horarioNaJornada_correcaoCruzaEDeixaDeCruzarAMeiaNoite() {
+        val i = b(seg, INICIO, "18:00")
+        val f = b(seg, FIM, "23:00")
+        fun corrigida(hhmm: String) = f.copy(horario = na(seg, FIM, hhmm, listOf(i)))
+        assertEquals(ter.atTime(1, 0), corrigida("01:00").horario)
+        assertEquals(seg.atTime(23, 30), corrigida("23:30").horario)
+        assertTrue(jornadaValida(listOf(i, corrigida("01:00"))))
+    }
+
+    @Test fun jornadaValida_ate16hInclusive_erroDeDigitacaoRecusado_sequenciaValidaNaoMuda() {
+        fun com(inicio: String, fim: String): List<Batida> {
+            val i = b(seg, INICIO, inicio)
+            return listOf(i, b(seg, FIM, fim).copy(horario = na(seg, FIM, fim, listOf(i))))
+        }
+        assertTrue(jornadaValida(com("14:00", "06:00")))
+        assertFalse(jornadaValida(com("14:00", "06:01")))
+        assertFalse(jornadaValida(com("08:00", "07:00")))
+        assertFalse(jornadaValida(com("08:00", "08:00")))
+        assertTrue(sequenciaValida(com("08:00", "07:00"))) // dado já gravado continua válido
+    }
+
+    @Test fun corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada() {
+        val resto = listOf(noite(seg, SAIDA_ALMOCO, "02:00"), noite(seg, RETORNO, "03:00"), noite(seg, FIM, "06:00"))
+        fun comInicio(hhmm: String, outras: List<Batida>) = jornadaValida(outras + b(seg, INICIO, "00:00").copy(horario = na(seg, INICIO, hhmm, outras)))
+        assertEquals(listOf(true, true, true, false, false), listOf("21:00", "23:30", "14:00", "13:59", "01:00").map { comInicio(it, resto) })
+        assertFalse(comInicio("22:00", jornada(seg, "08:00", "12:00", "13:00", "17:00").drop(1)))
+    }
+
+    @Test fun relatorioCsv_batidaNoDiaSeguinteMarcaMaisUm() {
+        val d = dados(listOf(b(seg, INICIO, "22:00"), noite(seg, SAIDA_ALMOCO, "02:00"), noite(seg, RETORNO, "03:00"), noite(seg, FIM, "07:00")))
+        assertEquals(
+            "$cabecalho\r\n23/11/2026;Segunda-feira;22:00;02:00 (+1);03:00 (+1);07:00 (+1);8:00;8:00;0:00;dia trabalhado;\r\nTotal;;;;;;8:00;;0:00;;\r\n",
+            relatorioCsv(Periodo(seg, seg), ter, d),
+        )
+    }
+
     // relatório do mês (D36)
 
     private val cabecalho = "\uFEFFData;Dia;Início;Saída almoço;Retorno;Fim;Trabalhado;Meta;Saldo;Situação;Motivo do abono"

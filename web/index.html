@@ -89,7 +89,7 @@ h1{font-size:32px}.n20{font-size:20px}
 @media (max-width:374px){.row:has(>.field){flex-wrap:wrap}.row>.field{flex-basis:100%}}
 .bd{position:relative;display:inline-grid;place-items:center;width:26px;height:24px}.bd b{position:absolute;top:-3px;right:-4px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;font-size:10px;font-weight:400;display:grid;place-items:center;line-height:1}
 .i.f{fill:currentColor;stroke:none}.mini{display:inline-flex;align-items:center;gap:3px;padding:4px 5px;border-radius:100px;background:var(--soft);font-size:13px}.mini .i{width:14px;height:14px}
-.tl{display:flex;align-items:flex-start;padding:2px 4px}.tn{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px}.tn i{position:relative;width:14px;height:14px;border-radius:50%;background:var(--acc)}.tn b{font-weight:500;font-size:13px}.tn.p i{background:var(--soft);border:1.5px solid var(--line)}.tn.p b{color:var(--muted)}
+.tl{display:flex;align-items:flex-start;padding:2px 4px}.tn{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px}.tn i{position:relative;width:14px;height:14px;border-radius:50%;background:var(--acc)}.tn b{font-weight:500;font-size:13px}.tn small{width:min-content;margin:-4px -12px 0;font-size:11px;line-height:1.2;text-align:center;color:var(--muted)}.tn.p i{background:var(--soft);border:1.5px solid var(--line)}.tn.p b{color:var(--muted)}
 .ln{flex:1;margin:6px -12px 0;min-width:16px;height:3px;margin-top:5.5px;border-radius:2px;background:var(--acc);transform-origin:left}.ln.d{height:2px;margin-top:6px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 12px);animation:dash 1s linear infinite}@keyframes dash{to{background-position:12px 0}}
 button{touch-action:manipulation}
 .screen.on{animation:fi .22s ease-out}@keyframes fi{from{opacity:0;transform:translateY(8px)}}
@@ -167,7 +167,7 @@ html:has(#entrada:not([hidden])){scrollbar-gutter:auto}
 /* Folha: página travada por baixo, botões sem quebrar texto, linha em correção destacada */
 html{scrollbar-gutter:stable}html.trava{overflow:hidden}.sheet{overscroll-behavior:contain;scrollbar-width:thin}
 .acoes{display:flex;flex-wrap:wrap;gap:8px}.acoes>.btn{flex:1 1 auto;white-space:nowrap;padding:0 16px}
-.bat{min-height:64px;gap:10px;padding:0 8px;margin:0 -8px;border-radius:14px}.bat.editando{background:var(--soft)}
+.bat{min-height:64px;gap:10px;padding:4px 8px;margin:0 -8px;border-radius:14px}.bat.editando{background:var(--soft)}
 /* D30: sem movimento, a tecla apertada ainda responde com a cor */
 @media (prefers-reduced-motion:reduce){*,::before,::after,::view-transition-new(root){animation:none!important;transition:none!important}.ap,.card.ap .btn{transform:none!important;filter:brightness(.92)}.onda::before{display:none}}
 /* D36: o relatório só existe na impressão; vazio, imprimir a página segue como antes. */
