@@ -66,11 +66,12 @@ const val ERRO_VIZINHA = "Esse horário entra na jornada do outro dia. Confira o
 /** D38: por que recusar a batida [b] ao lançar ou corrigir, ou null. [batidas]: as do dia dela e dos vizinhos. O que já está gravado segue só [sequenciaValida]. */
 fun erroAoLancar(b: Batida, batidas: List<Batida>): String? {
     val jornada = (batidas.filter { it.dataJornada == b.dataJornada && it.id != b.id } + b).sortedBy { it.horario }
-    val ultima = jornada.last()
+    // As 16 h contam até a batida [b]; só o início muda a distância até a última. Jornada já gravada acima do limite pode ser consertada uma batida por vez.
+    val ate = if (b.tipo == INICIO) jornada.last() else b
     fun horarios(dias: Long) = batidas.filter { it.dataJornada == b.dataJornada.plusDays(dias) }.map { it.horario }
     return when {
         !sequenciaValida(jornada) -> ERRO_ORDEM
-        ultima.diaSeguinte && Duration.between(jornada.first().horario, ultima.horario) > LIMITE_JORNADA -> ERRO_LIMITE
+        ate.diaSeguinte && Duration.between(jornada.first().horario, ate.horario) > LIMITE_JORNADA -> ERRO_LIMITE
         // Só a batida [b] é comparada: jornadas já sobrepostas podem ser consertadas uma batida por vez.
         horarios(1).any { it < b.horario } || b.tipo == INICIO && horarios(-1).any { it > b.horario } -> ERRO_VIZINHA
         else -> null

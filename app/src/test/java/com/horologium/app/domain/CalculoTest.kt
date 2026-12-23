@@ -628,6 +628,25 @@ class CalculoTest {
         assertEquals(ERRO_VIZINHA, erroAoLancar(i2.copy(horario = ter.atTime(8, 29)), com(s9)))
     }
 
+    /** União de dois aparelhos: 18 h gravadas. O limite conta até a batida corrigida; só ao corrigir o início, até a última. */
+    @Test fun erroAoLancar_jornadaJaComMaisDe16h_temConserto() {
+        val i = b(seg, INICIO, "08:00")
+        val s = b(seg, SAIDA_ALMOCO, "09:30")
+        val r = noite(seg, RETORNO, "01:00")
+        val f = noite(seg, FIM, "02:00")
+        val bs = listOf(i, s, r, f)
+        assertEquals(ERRO_LIMITE, erroAoLancar(r.copy(horario = ter.atTime(0, 30)), bs))
+        assertEquals(ERRO_LIMITE, erroAoLancar(f.copy(horario = ter.atTime(1, 30)), bs))
+        assertNull(erroAoLancar(s.copy(horario = seg.atTime(12, 0)), bs))
+        val r13 = r.copy(horario = seg.atTime(13, 0))
+        assertNull(erroAoLancar(r13, bs))
+        assertNull(erroAoLancar(f.copy(horario = seg.atTime(18, 0)), listOf(i, s, r13, f)))
+        assertEquals(ERRO_LIMITE, erroAoLancar(i.copy(horario = seg.atTime(9, 0)), bs)) // ainda 17 h
+        val s13 = s.copy(horario = seg.atTime(13, 0))
+        assertNull(erroAoLancar(s13, bs))
+        assertNull(erroAoLancar(i.copy(horario = seg.atTime(10, 0)), listOf(i, s13, r, f)))
+    }
+
     @Test fun corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada() {
         val resto = listOf(noite(seg, SAIDA_ALMOCO, "02:00"), noite(seg, RETORNO, "03:00"), noite(seg, FIM, "06:00"))
         assertEquals(listOf(null, null, null, ERRO_LIMITE, ERRO_LIMITE), listOf("21:00", "23:30", "14:00", "13:59", "01:00").map { lancar(seg, INICIO, it, resto) })

@@ -98,10 +98,12 @@ export const ERRO_VIZINHA = 'Esse horário entra na jornada do outro dia. Confir
 
 /** D38: por que recusar a batida [b] ao lançar ou corrigir, ou null. [batidas]: as do dia dela e dos vizinhos. O que já está gravado segue só [sequenciaValida]. */
 export function erroAoLancar(b, batidas) {
-  const jornada = porHorario(batidas.filter(x => x.dataJornada === b.dataJornada && x.id !== b.id).concat(b)), ultima = jornada.at(-1)
+  const jornada = porHorario(batidas.filter(x => x.dataJornada === b.dataJornada && x.id !== b.id).concat(b))
+  // As 16 h contam até a batida [b]; só o início muda a distância até a última. Jornada já gravada acima do limite pode ser consertada uma batida por vez.
+  const ate = b.tipo === INICIO ? jornada.at(-1) : b
   const horarios = dias => batidas.filter(x => x.dataJornada === somarDias(b.dataJornada, dias)).map(x => x.horario)
   if (!sequenciaValida(jornada)) return ERRO_ORDEM
-  if (diaSeguinte(ultima) && utc(ultima.horario) - utc(jornada[0].horario) > LIMITE_JORNADA) return ERRO_LIMITE
+  if (diaSeguinte(ate) && utc(ate.horario) - utc(jornada[0].horario) > LIMITE_JORNADA) return ERRO_LIMITE
   // Só a batida [b] é comparada: jornadas já sobrepostas podem ser consertadas uma batida por vez.
   if (horarios(1).some(h => h < b.horario) || (b.tipo === INICIO && horarios(-1).some(h => h > b.horario))) return ERRO_VIZINHA
   return null

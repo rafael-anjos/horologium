@@ -607,6 +607,22 @@ test('erroAoLancar_jornadasJaSobrepostas_temConsertoPelosDoisLados', () => {
   assert.equal(erroAoLancar({ ...i2, horario: `${ter}T08:29:00` }, com(s9)), ERRO_VIZINHA)
 })
 
+/** União de dois aparelhos: 18 h gravadas. O limite conta até a batida corrigida; só ao corrigir o início, até a última. */
+test('erroAoLancar_jornadaJaComMaisDe16h_temConserto', () => {
+  const i = b(seg, 'INICIO', '08:00'), s = b(seg, 'SAIDA_ALMOCO', '09:30'), r = noite(seg, 'RETORNO', '01:00'), f = noite(seg, 'FIM', '02:00')
+  const bs = [i, s, r, f], em = (x, dia, hm) => ({ ...x, horario: `${dia}T${hm}:00` })
+  assert.equal(erroAoLancar(em(r, ter, '00:30'), bs), ERRO_LIMITE)
+  assert.equal(erroAoLancar(em(f, ter, '01:30'), bs), ERRO_LIMITE)
+  assert.equal(erroAoLancar(em(s, seg, '12:00'), bs), null)
+  const r13 = em(r, seg, '13:00')
+  assert.equal(erroAoLancar(r13, bs), null)
+  assert.equal(erroAoLancar(em(f, seg, '18:00'), [i, s, r13, f]), null)
+  assert.equal(erroAoLancar(em(i, seg, '09:00'), bs), ERRO_LIMITE) // ainda 17 h
+  const s13 = em(s, seg, '13:00')
+  assert.equal(erroAoLancar(s13, bs), null)
+  assert.equal(erroAoLancar(em(i, seg, '10:00'), [i, s13, r, f]), null)
+})
+
 test('corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada', () => {
   const resto = [noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '06:00')]
   assert.deepEqual(['21:00', '23:30', '14:00', '13:59', '01:00'].map(hm => lancar(seg, 'INICIO', hm, resto)), [null, null, null, ERRO_LIMITE, ERRO_LIMITE])
