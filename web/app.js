@@ -380,6 +380,8 @@ async function bater(tipo) {
   const texto = b.tipo === 'FIM' && diaSeguinte(b) ? `${hhmm(b.horario)}. Jornada de ontem finalizada: ${fm(trabalhadoMin(doDia(b.dataJornada)))}` : horaDe(b);
   toast('Batida registrada às ' + texto, () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
 }
+// O foco já está na próxima etapa: Enter segurado não pode batê-la também. Espaço só aciona ao soltar.
+$('#s-home').addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('.hero button')) e.preventDefault(); });
 function confirmarNovoDia(from) {
   abrirFolha(() => [head('Iniciar novo dia?', 'Jornada iniciada ontem'), h('p', {}, 'A jornada de ontem fica sem finalizar e o início de hoje é registrado agora. Você pode lançar o fim de ontem depois, no Histórico.'),
     h('div', { class: 'acoes' }, h('button', { class: 'btn soft', on: { click: fecharFolha } }, 'Cancelar'),

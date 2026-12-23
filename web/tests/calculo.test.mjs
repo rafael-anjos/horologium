@@ -589,6 +589,24 @@ test('erroAoLancar_inicioNaoEntraNaJornadaDoDiaAnterior', () => {
   assert.equal(erroAoLancar({ ...f, horario: `${ter}T15:00:00` }, [...ontem, cedo, f]), null)
 })
 
+test('erroAoLancar_jornadasJaSobrepostas_temConsertoPelosDoisLados', () => {
+  const [i, s] = [b(seg, 'INICIO', '17:00'), b(seg, 'SAIDA_ALMOCO', '20:00')], r = noite(seg, 'RETORNO', '08:10'), f = noite(seg, 'FIM', '08:30')
+  const [i2, s2] = [b(ter, 'INICIO', '08:00'), b(ter, 'SAIDA_ALMOCO', '08:20')]
+  const bs = [i, s, r, f, i2, s2], com = novo => bs.map(x => x.id === novo.id ? novo : x)
+
+  // por segunda: retorno e depois fim
+  const r21 = { ...r, horario: `${seg}T21:00:00` }
+  assert.equal(erroAoLancar(r21, bs), null)
+  assert.equal(erroAoLancar({ ...f, horario: `${seg}T23:00:00` }, com(r21)), null)
+  assert.equal(erroAoLancar({ ...r, horario: `${ter}T08:05:00` }, bs), ERRO_VIZINHA) // a própria batida ainda invade
+
+  // por terça: intervalo e depois início
+  const s9 = { ...s2, horario: `${ter}T09:00:00` }
+  assert.equal(erroAoLancar(s9, bs), null)
+  assert.equal(erroAoLancar({ ...i2, horario: `${ter}T08:30:00` }, com(s9)), null)
+  assert.equal(erroAoLancar({ ...i2, horario: `${ter}T08:29:00` }, com(s9)), ERRO_VIZINHA)
+})
+
 test('corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada', () => {
   const resto = [noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '06:00')]
   assert.deepEqual(['21:00', '23:30', '14:00', '13:59', '01:00'].map(hm => lancar(seg, 'INICIO', hm, resto)), [null, null, null, ERRO_LIMITE, ERRO_LIMITE])

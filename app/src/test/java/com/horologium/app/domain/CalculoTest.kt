@@ -607,6 +607,27 @@ class CalculoTest {
         assertNull(erroAoLancar(f.copy(horario = ter.atTime(15, 0)), ontem + cedo + f))
     }
 
+    @Test fun erroAoLancar_jornadasJaSobrepostas_temConsertoPelosDoisLados() {
+        val r = noite(seg, RETORNO, "08:10")
+        val f = noite(seg, FIM, "08:30")
+        val i2 = b(ter, INICIO, "08:00")
+        val s2 = b(ter, SAIDA_ALMOCO, "08:20")
+        val bs = listOf(b(seg, INICIO, "17:00"), b(seg, SAIDA_ALMOCO, "20:00"), r, f, i2, s2)
+        fun com(novo: Batida) = bs.map { if (it.id == novo.id) novo else it }
+
+        // por segunda: retorno e depois fim
+        val r21 = r.copy(horario = seg.atTime(21, 0))
+        assertNull(erroAoLancar(r21, bs))
+        assertNull(erroAoLancar(f.copy(horario = seg.atTime(23, 0)), com(r21)))
+        assertEquals(ERRO_VIZINHA, erroAoLancar(r.copy(horario = ter.atTime(8, 5)), bs)) // a própria batida ainda invade
+
+        // por terça: intervalo e depois início
+        val s9 = s2.copy(horario = ter.atTime(9, 0))
+        assertNull(erroAoLancar(s9, bs))
+        assertNull(erroAoLancar(i2.copy(horario = ter.atTime(8, 30)), com(s9)))
+        assertEquals(ERRO_VIZINHA, erroAoLancar(i2.copy(horario = ter.atTime(8, 29)), com(s9)))
+    }
+
     @Test fun corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada() {
         val resto = listOf(noite(seg, SAIDA_ALMOCO, "02:00"), noite(seg, RETORNO, "03:00"), noite(seg, FIM, "06:00"))
         assertEquals(listOf(null, null, null, ERRO_LIMITE, ERRO_LIMITE), listOf("21:00", "23:30", "14:00", "13:59", "01:00").map { lancar(seg, INICIO, it, resto) })

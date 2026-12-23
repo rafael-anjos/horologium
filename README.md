@@ -20,7 +20,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **334 testes:** 209 no Android, 87 na web e 38 no banco.
+- **336 testes:** 210 no Android, 88 na web e 38 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 

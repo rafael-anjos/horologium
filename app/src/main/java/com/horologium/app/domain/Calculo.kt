@@ -71,7 +71,8 @@ fun erroAoLancar(b: Batida, batidas: List<Batida>): String? {
     return when {
         !sequenciaValida(jornada) -> ERRO_ORDEM
         ultima.diaSeguinte && Duration.between(jornada.first().horario, ultima.horario) > LIMITE_JORNADA -> ERRO_LIMITE
-        horarios(1).any { it < ultima.horario } || b.tipo == INICIO && horarios(-1).any { it > b.horario } -> ERRO_VIZINHA
+        // Só a batida [b] é comparada: jornadas já sobrepostas podem ser consertadas uma batida por vez.
+        horarios(1).any { it < b.horario } || b.tipo == INICIO && horarios(-1).any { it > b.horario } -> ERRO_VIZINHA
         else -> null
     }
 }

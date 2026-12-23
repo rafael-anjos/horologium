@@ -102,7 +102,8 @@ export function erroAoLancar(b, batidas) {
   const horarios = dias => batidas.filter(x => x.dataJornada === somarDias(b.dataJornada, dias)).map(x => x.horario)
   if (!sequenciaValida(jornada)) return ERRO_ORDEM
   if (diaSeguinte(ultima) && utc(ultima.horario) - utc(jornada[0].horario) > LIMITE_JORNADA) return ERRO_LIMITE
-  if (horarios(1).some(h => h < ultima.horario) || (b.tipo === INICIO && horarios(-1).some(h => h > b.horario))) return ERRO_VIZINHA
+  // Só a batida [b] é comparada: jornadas já sobrepostas podem ser consertadas uma batida por vez.
+  if (horarios(1).some(h => h < b.horario) || (b.tipo === INICIO && horarios(-1).some(h => h > b.horario))) return ERRO_VIZINHA
   return null
 }
 
