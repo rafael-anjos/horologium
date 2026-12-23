@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -340,6 +342,7 @@ private fun RowScope.Stat(icone: ImageVector, valor: String, rotulo: String, des
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CardPeriodo(config: ConfigApp, hoje: LocalDate, dias: List<ResumoDia>, abre: State<Float>, abrir: (Sheet) -> Unit, avisar: (String) -> Unit) {
     val c = Horologium.colors
@@ -382,11 +385,11 @@ private fun CardPeriodo(config: ConfigApp, hoje: LocalDate, dias: List<ResumoDia
                 }
             }
         }
-        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        FlowRow(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Legenda(c.pill, "Trabalhado")
             Legenda(c.ok, "Hora extra")
             Legenda(c.bad, "Falta")
-            Legenda(null, "Folga")
+            Legenda(null, "Folga ou feriado")
         }
         Text(
             peek, style = MaterialTheme.typography.bodySmall, color = c.muted,
@@ -434,7 +437,7 @@ private fun DrawScope.desenharPilula(e: EstadoDia, sel: Boolean, c: HorologiumCo
     )
     if (sel) { rr(c.accT, -4.dp.toPx()); rr(c.surface, -2.dp.toPx()) }
     when (e) {
-        EstadoDia.FOLGA, EstadoDia.FUTURO, EstadoDia.ANTES_DO_USO ->
+        EstadoDia.FOLGA, EstadoDia.FERIADO, EstadoDia.FUTURO, EstadoDia.ANTES_DO_USO ->
             rr(c.line, .5.dp.toPx(), Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
         EstadoDia.ABONO -> { rr(c.tint); rr(c.line, .5.dp.toPx(), Stroke(1.dp.toPx())) }
         EstadoDia.SEM_LANCAMENTO -> rr(c.bad, .75.dp.toPx(), Stroke(1.5.dp.toPx()))

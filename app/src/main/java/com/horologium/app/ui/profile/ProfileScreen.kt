@@ -36,7 +36,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,12 +59,16 @@ import com.horologium.app.domain.ConfigApp
 import com.horologium.app.domain.ConfigViolacao
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.EscalaDia
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.PeriodoModo
 import com.horologium.app.domain.Tema
 import com.horologium.app.domain.TipoViolacao
+import com.horologium.app.domain.nacionaisQueFaltam
 import com.horologium.app.domain.periodo
+import com.horologium.app.ui.Botao
 import com.horologium.app.ui.BotaoIcone
+import com.horologium.app.ui.Campo
 import com.horologium.app.ui.Chip
 import com.horologium.app.ui.IcHist
 import com.horologium.app.ui.IcMinus
@@ -71,10 +79,14 @@ import com.horologium.app.ui.Selo
 import com.horologium.app.ui.card
 import com.horologium.app.ui.encolhe
 import com.horologium.app.ui.fm
+import com.horologium.app.ui.history.CampoData
+import com.horologium.app.ui.history.DDMMAAAA
 import com.horologium.app.domain.nomeDia
 import com.horologium.app.ui.pressao
 import com.horologium.app.ui.sheets.IcCal
+import com.horologium.app.ui.sheets.IcPen
 import com.horologium.app.ui.sheets.IcWarn
+import com.horologium.app.ui.sheets.IcX
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.theme.amostra
 import com.horologium.app.ui.traco
@@ -101,6 +113,9 @@ fun ProfileScreen(
     salvarEscala: (EscalaDia) -> Unit,
     salvarViolacao: (ConfigViolacao) -> Unit,
     salvarConfig: (ConfigApp) -> Unit,
+    salvarFeriado: (Feriado) -> Unit,
+    adicionarFeriados: (List<Feriado>) -> Unit,
+    removerFeriado: (LocalDate) -> Unit,
 ) {
     val d = dados ?: return
     val c = Horologium.colors
@@ -143,6 +158,10 @@ fun ProfileScreen(
             Text(if (cfg.toleranciaMin == 0) "Sem tolerância: todo minuto conta."
                 else "Passou de ${cfg.toleranciaMin} min, a diferença conta inteira. Dias já realizados não mudam.",
                 style = MaterialTheme.typography.bodySmall, color = c.muted)
+        }
+
+        Card(IcCal, "Feriados", "Contam como folga: sem meta nem falta") {
+            Feriados(d, hoje, salvarFeriado, adicionarFeriados, removerFeriado)
         }
 
         Card(IcWarn, "Violações", "Você é avisado quando uma jornada passar do limite") {
@@ -191,6 +210,39 @@ fun ProfileScreen(
 
         ContaCard()
     }
+}
+
+/** D37: os próximos 5 ou todos (com os passados), o formulário e os nacionais. */
+@Composable
+private fun Feriados(d: Dados, hoje: LocalDate, salvar: (Feriado) -> Unit, adicionar: (List<Feriado>) -> Unit, remover: (LocalDate) -> Unit) {
+    val c = Horologium.colors
+    var todos by rememberSaveable { mutableStateOf(false) }
+    var data by rememberSaveable { mutableStateOf(hoje) }
+    var nome by rememberSaveable { mutableStateOf("") }
+    val proximos = d.feriados.filter { it.data >= hoje }.take(5) // o DAO já ordena por data
+    val lista = if (todos) d.feriados else proximos
+    if (lista.isEmpty()) Text("Nenhum feriado de hoje em diante.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+    lista.forEach { f ->
+        val dia = f.data.format(DDMMAAAA)
+        Linha {
+            Column(Modifier.weight(1f)) {
+                Text(f.nome, style = MaterialTheme.typography.bodyMedium)
+                Text("$dia · ${nomeDia(f.data.dayOfWeek)}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            BotaoIcone(IcX, "Remover ${f.nome}, $dia") { remover(f.data) }
+        }
+    }
+    if (d.feriados.size > proximos.size) Botao(if (todos) "Ver só os próximos" else "Ver todos (${d.feriados.size})", null, Modifier.fillMaxWidth(), suave = true) { todos = !todos }
+    CampoData("Data do feriado", data) { data = it }
+    Campo(nome, { nome = it.take(60) }, "Nome do feriado", IcPen)
+    Botao("Adicionar feriado", IcPlus, Modifier.fillMaxWidth(), habilitado = nome.isNotBlank()) { salvar(Feriado(data, nome.trim())); nome = "" }
+    val faltam = nacionaisQueFaltam(hoje, d)
+    Botao("Adicionar nacionais", IcCal, Modifier.fillMaxWidth(), suave = true, habilitado = faltam.isNotEmpty()) { adicionar(faltam) }
+    Text(
+        (if (faltam.isEmpty()) "Nacionais já adicionados até 31/12/${hoje.year + 1}. " else "") +
+            "Repetir a data troca o nome. Uma data passada muda só aquele dia.",
+        style = MaterialTheme.typography.bodySmall, color = c.muted,
+    )
 }
 
 @Composable

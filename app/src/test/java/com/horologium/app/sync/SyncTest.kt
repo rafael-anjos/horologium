@@ -168,6 +168,34 @@ class SyncTest {
         assertEquals(15, d.config.toleranciaMin)
     }
 
+    /** D37: ida e volta, DELETE inclusive. */
+    @Test fun feriadoVaiEVolta() = runTest {
+        val natal = Feriado(LocalDate.of(2026, 12, 25), "Natal")
+        repo.salvarFeriado(natal)
+        repo.salvarFeriado(Feriado(dia, "Local"))
+        val f = Fake()
+        assertTrue(processarFila(dao, f, uid))
+        assertEquals(List(2) { "UPSERT feriado user_id,data" }, f.chamadas)
+        repo.removerFeriado(dia)
+        assertTrue(processarFila(dao, f, uid))
+        assertEquals("DELETE feriado {user_id=u1, data=$dia}", f.chamadas.last())
+
+        limparAparelho(db, prefs)
+        assertTrue(repo.dados.first().feriados.isEmpty())
+        restaurar(db, Fake(nuvem = mapOf("feriado" to f.linhas.take(1))), uid)
+        assertEquals(listOf(natal), repo.dados.first().feriados)
+        assertTrue("feriado" to "2026-12-25" in dao.fila().map { it.tabela to it.chave }) // enfileirarTudo
+    }
+
+    @Test fun puxarFeriadoSegueANuvemMenosOPendente() = runTest {
+        repo.salvarFeriado(Feriado(dia, "a")); repo.salvarFeriado(Feriado(dia.plusDays(1), "b"))
+        processarFila(dao, Fake(), uid)
+        repo.salvarFeriado(Feriado(dia.plusDays(2), "offline"))
+        val nuvem = listOf(dia to "renomeado", dia.plusDays(2) to "nuvem").map { (d, n) -> buildJsonObject { put("user_id", uid); put("data", d.toString()); put("nome", n) } }
+        puxar(db, Fake(nuvem = mapOf("feriado" to nuvem)), uid)
+        assertEquals(listOf(Feriado(dia, "renomeado"), Feriado(dia.plusDays(2), "offline")), repo.dados.first().feriados)
+    }
+
     @Test fun paletaAusenteNulaOuDesconhecidaNaNuvemViraLima() = runTest {
         for (valor in listOf(null, JsonNull, JsonPrimitive("ROSA"))) {
             repo.salvarConfig(ConfigApp(paleta = Paleta.FLORESTA))

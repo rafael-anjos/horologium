@@ -73,7 +73,7 @@ h1{font-size:32px}.n20{font-size:20px}
 .grab{width:40px;height:4px;border-radius:2px;background:var(--line);align-self:center}
 .sw{width:52px;height:32px;border-radius:100px;background:var(--soft);border:1px solid var(--line);position:relative;flex:none;transition:background-color .2s}.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--muted);transition:width .2s}.sw.ap::after{width:28px}.sw[aria-checked=true].ap::after{margin-left:-4px}
 .sw[aria-checked=true]{background:var(--pri);border-color:var(--pri)}.sw[aria-checked=true]::after{transform:translateX(20px);background:var(--onpri)}
-.step{display:flex;align-items:center}.step b{font-weight:400;width:48px;text-align:center}
+.quebra{min-width:0;overflow-wrap:anywhere}.step{display:flex;align-items:center}.step b{font-weight:400;width:48px;text-align:center}
 .set{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 16px);width:max-content;max-width:calc(100% - 26px);transform:translate(-50%,-72px);background:var(--acc);color:var(--onacc);font-weight:600;box-shadow:0 4px 0 var(--edge);padding:10px 16px;border-radius:100px;font-size:13px;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s ease-in}.toast.on{opacity:1;transform:translate(-50%,0);transition:opacity .15s,transform .45s var(--mola)}
 /* D33: campo é o contrário da tecla: uma fenda que sobe e mostra a espessura no destaque quando recebe foco */

@@ -8,7 +8,10 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.getBoundsInRoot
@@ -23,8 +26,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.Dados
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.Paleta
 import com.horologium.app.domain.Tema
+import com.horologium.app.domain.nacionaisQueFaltam
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,6 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp")
@@ -105,6 +111,30 @@ class ProfileScreenTest {
         ate { dados().config.paleta == Paleta.MARINHO }
         rule.onNodeWithText("Marinho").assertIsSelected()
         rule.onNodeWithText("Lima").assertIsNotSelected()
+    }
+
+    @Test
+    fun feriados_adicionaRemoveEMostraCincoAteVerTodos() {
+        val hoje = LocalDate.now()
+        val passado = Feriado(hoje.minusDays(3), "Passado")
+        runBlocking { repo.salvarFeriado(passado) }
+        rule.onNodeWithText("Nenhum feriado de hoje em diante.").performScrollTo().assertExists()
+
+        rule.onNodeWithText("Adicionar feriado").performScrollTo().assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("  Aniversário da cidade ")
+        rule.onNodeWithText("Adicionar feriado").performScrollTo().performClick()
+        ate { Feriado(hoje, "Aniversário da cidade") in dados().feriados }
+
+        rule.onNodeWithText("Adicionar nacionais").performScrollTo().performClick()
+        ate { nacionaisQueFaltam(hoje, dados()).isEmpty() }
+        ate { rule.onAllNodesWithContentDescription("Remover ", substring = true).fetchSemanticsNodes().size == 5 }
+        rule.onNodeWithText("Adicionar nacionais").assertIsNotEnabled()
+        rule.onNodeWithText("Passado").assertDoesNotExist()
+
+        rule.onNodeWithText("Ver todos (${dados().feriados.size})").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Remover Passado", substring = true).performScrollTo().performClick()
+        ate { passado !in dados().feriados }
+        assertEquals(dados().feriados.size, rule.onAllNodesWithContentDescription("Remover ", substring = true).fetchSemanticsNodes().size)
     }
 
     /** Os +/− dizem o que mudam ("Aumentar Segunda"), um nome por botão. */

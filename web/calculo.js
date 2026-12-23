@@ -41,6 +41,7 @@ export function montarDados(linhas) {
     escalaAnterior: linhas.escala_anterior.map(e => ({ diaSemana: e.dia_semana, ate: e.ate, minutosMin: e.minutos_min, folga: e.folga, toleranciaMin: e.tolerancia_min })),
     batidas: linhas.batida.map(b => ({ id: b.id, dataJornada: b.data_jornada, tipo: b.tipo, horario: b.horario.length === 16 ? b.horario + ':00' : b.horario.slice(0, 19), editada: b.editada })),
     abonos: linhas.abono.map(a => ({ data: a.data, motivo: a.motivo })),
+    feriados: linhas.feriado.map(f => ({ data: f.data, nome: f.nome })),
     violacoes: PADROES.violacoes.map(v => vios.get(v.tipo) ?? { ...v }),
     lidos: new Set(linhas.aviso_lido.map(l => `${l.tipo}|${l.data_jornada}`)),
     config: c ? { periodoModo: c.periodo_modo, diaIni: c.dia_ini, diaFim: c.dia_fim, tema: c.tema, paleta: c.paleta ?? 'LIMA', toleranciaMin: c.tolerancia_min } : { ...PADROES.config },
@@ -91,10 +92,34 @@ export function regrasAGuardar(dias, hoje, d) {
     .map(e => ({ ...e, ate, toleranciaMin: d.config.toleranciaMin }))
 }
 
+/** D37: feriados nacionais do ano, em ordem. Carnaval e Corpus Christi são ponto facultativo e ficam de fora. */
+export function feriadosNacionais(ano) {
+  // Páscoa pelo algoritmo gregoriano anônimo (Meeus)
+  const div = (x, y) => Math.floor(x / y)
+  const a = ano % 19, b = div(ano, 100), c = ano % 100
+  const h = (19 * a + b - div(b, 4) - div(b - div(b + 8, 25) + 1, 3) + 15) % 30
+  const l = (32 + 2 * (b % 4) + 2 * div(c, 4) - h - c % 4) % 7
+  const n = h + l - 7 * div(a + 11 * h + 22 * l, 451) + 114
+  const pascoa = dataIso(Date.UTC(ano, div(n, 31) - 1, n % 31 + 1))
+  return [
+    ['01-01', 'Confraternização Universal'], ['04-21', 'Tiradentes'], ['05-01', 'Dia do Trabalho'], ['09-07', 'Independência do Brasil'],
+    ['10-12', 'Nossa Senhora Aparecida'], ['11-02', 'Finados'], ['11-15', 'Proclamação da República'],
+    ['11-20', 'Dia Nacional de Zumbi e da Consciência Negra'], ['12-25', 'Natal'],
+  ].map(([md, nome]) => ({ data: `${ano}-${md}`, nome })).concat({ data: somarDias(pascoa, -2), nome: 'Sexta-feira Santa' })
+    .sort((x, y) => x.data < y.data ? -1 : 1)
+}
+
+/** D37: nacionais de hoje até 31/12 do ano seguinte, só em datas ainda sem feriado. */
+export function nacionaisQueFaltam(hoje, d) {
+  const ano = +hoje.slice(0, 4)
+  return [ano, ano + 1].flatMap(feriadosNacionais).filter(f => f.data >= hoje && !d.feriados.some(x => x.data === f.data))
+}
+
 export function resumos(periodo, hoje, d) {
   const porDia = new Map()
   for (const b of d.batidas) porDia.set(b.dataJornada, [...(porDia.get(b.dataJornada) ?? []), b])
   const abonados = new Set(d.abonos.map(a => a.data))
+  const feriados = new Set(d.feriados.map(f => f.data))
   const inicioUso = [...d.batidas.map(b => b.dataJornada), ...abonados].sort()[0] ?? hoje
   const limites = new Map(d.violacoes.filter(v => v.ativa).map(v => [v.tipo, v.limiteMin]))
 
@@ -103,7 +128,8 @@ export function resumos(periodo, hoje, d) {
     const bs = porHorario(porDia.get(data) ?? [])
     const esc = regraEm(data, d)
     const folga = esc?.folga === true
-    const meta = esc == null || folga ? 0 : esc.minutosMin
+    const feriado = feriados.has(data)
+    const meta = esc == null || folga || feriado ? 0 : esc.minutosMin
     const abono = abonados.has(data)
     const temFim = bs.some(b => b.tipo === FIM)
     const trab = trabalhadoMin(bs)
@@ -119,11 +145,12 @@ export function resumos(periodo, hoje, d) {
         : data === hoje ? 'HOJE' // antes de ANTES_DO_USO: inicioUso pode ser futuro (abono lançado adiante)
           : data < inicioUso ? 'ANTES_DO_USO'
             : folga ? 'FOLGA'
-              : abono ? 'ABONO'
-                : bs.length === 0 && meta > 0 ? 'SEM_LANCAMENTO'
-                  : saldo > 0 ? 'POSITIVO'
-                    : saldo < 0 ? 'NEGATIVO'
-                      : 'ZERO'
+              : feriado ? 'FERIADO'
+                : abono ? 'ABONO'
+                  : bs.length === 0 && meta > 0 ? 'SEM_LANCAMENTO'
+                    : saldo > 0 ? 'POSITIVO'
+                      : saldo < 0 ? 'NEGATIVO'
+                        : 'ZERO'
     const s = hora(bs, SAIDA_ALMOCO), r = hora(bs, RETORNO)
     const almoco = s != null && r != null ? min(s, r) : null
     const violacoes = []
@@ -170,7 +197,7 @@ export function avisos(hoje, d) {
 export const DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'] // ISO 1..7
 export const TEXTO_ESTADO = {
   ZERO: 'dia trabalhado', POSITIVO: 'hora extra', NEGATIVO: 'hora falta', SEM_LANCAMENTO: 'sem lançamento', ABONO: 'abonado',
-  FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'ainda não aconteceu', ANTES_DO_USO: 'antes do início do uso',
+  FOLGA: 'folga', FERIADO: 'feriado', HOJE: 'hoje', FUTURO: 'ainda não aconteceu', ANTES_DO_USO: 'antes do início do uso',
 }
 
 const duracao = m => `${m < 0 ? '-' : ''}${Math.trunc(Math.abs(m) / 60)}:${String(Math.abs(m) % 60).padStart(2, '0')}`

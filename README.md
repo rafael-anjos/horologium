@@ -9,6 +9,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 ## O que faz
 - Um botão acompanha o dia: iniciar, intervalo, retorno, finalizar.
 - Escala por dia da semana, tolerância e limites configuráveis. Mudar a escala não altera dias já trabalhados.
+- Feriados: os nacionais num toque, mais os que você cadastrar. Contam como folga.
 - Abono com motivo, correção de horário e lançamento retroativo.
 - Histórico por dia, mês, ano ou período, com exportação em PDF e planilha (CSV).
 - Seis paletas, cada uma no claro e no escuro.
@@ -18,7 +19,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **257 testes:** 158 no Android, 65 na web e 34 no banco.
+- **285 testes:** 175 no Android, 72 na web e 38 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -43,6 +44,7 @@ supabase/migrations/0001_init.sql   tabelas, CHECKs, RLS
 supabase/migrations/0002_excluir_conta.sql  RPC de exclusão de conta
 supabase/migrations/0003 e 0004     paletas
 supabase/migrations/0005_escala_anterior_tolerancia.sql  histórico da escala e tolerância
+supabase/migrations/0006_feriado.sql  feriados
 supabase/tests/                     RLS e exclusão (PGlite)
 web/index.html, app.js, calculo.js, ceu.js  app web (calculo.js = port de Calculo.kt; ceu.js = constelação do acesso)
 web/tests/                          testes do cálculo e da constelação (node:test)
@@ -69,7 +71,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 
 ## Ligar a um projeto Supabase
 1. Crie um projeto em supabase.com.
-2. Aplique as migrations em ordem: cole os arquivos de `supabase/migrations/`, de `0001` a `0005`, no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
+2. Aplique as migrations em ordem: cole os arquivos de `supabase/migrations/`, de `0001` a `0006`, no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
 3. Em Project Settings → API copie a URL e a **anon key** (nunca a service_role) para o `local.properties`:
    ```
    SUPABASE_URL=https://<ref>.supabase.co

@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.AvisoLido
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.TipoAviso
 import com.horologium.app.domain.TipoBatida.FIM
 import com.horologium.app.domain.TipoBatida.INICIO
@@ -112,6 +113,12 @@ class SheetsTest {
         rule.onNodeWithText(intervaloSemana(dom, sab)).assertExists()
         rule.onNodeWithText("em andamento").assertExists()
         rule.onNodeWithText("${diaCurto(h.dayOfWeek)} · hoje").assertExists()
+    }
+
+    @Test fun semanaMostraFeriadoSemBatida() {
+        runBlocking { repo.lancarBatida(dia, INICIO, dia.atTime(8, 0)); repo.salvarFeriado(Feriado(dia.plusDays(1), "Local")) }
+        abrirSemana(hoje)
+        rule.onNodeWithText("Feriado").assertExists()
     }
 
     @Test fun semanaVirandoMes() {

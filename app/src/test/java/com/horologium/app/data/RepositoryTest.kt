@@ -181,6 +181,42 @@ class RepositoryTest {
         assertEquals(0, resumos(Periodo(dia, dia), dia, repo.dados.first()).single().saldoMin)
     }
 
+    // D37
+
+    @Test fun feriadoGravaTrocaNomeRemoveEEnfileira() = runTest {
+        repo.salvarFeriado(Feriado(dia, "Aniversário"))
+        repo.salvarFeriado(Feriado(dia, "Aniversário da cidade")) // mesma data: troca o nome
+        assertEquals(listOf(Feriado(dia, "Aniversário da cidade")), repo.dados.first().feriados)
+        repo.removerFeriado(dia)
+        assertTrue(repo.dados.first().feriados.isEmpty())
+        assertEquals(listOf(OpSync.UPSERT, OpSync.UPSERT, OpSync.DELETE).map { Triple("feriado", dia.toString(), it) }, fila())
+        for (nome in listOf("  ", "x".repeat(61)))
+            assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.salvarFeriado(Feriado(dia, nome)) } }
+        assertTrue(repo.dados.first().feriados.isEmpty())
+    }
+
+    @Test fun adicionarNacionaisDuasVezesNaoRepeteNemTrocaNome() = runTest {
+        val natal = LocalDate.of(2026, 12, 25)
+        repo.salvarFeriado(Feriado(natal, "Natal em família"))
+        val nacionais = nacionaisQueFaltam(dia, Dados(emptyList(), emptyList(), emptyList(), emptyList(), emptySet(), ConfigApp())) // tela desatualizada: inclui o Natal
+        repo.adicionarFeriados(nacionais)
+        repo.adicionarFeriados(nacionais)
+        val d = repo.dados.first()
+        assertEquals(nacionais.map { it.data }, d.feriados.map { it.data })
+        assertEquals("Natal em família", d.feriados.first { it.data == natal }.nome)
+        assertEquals(nacionais.size, fila().size)
+        assertTrue(nacionaisQueFaltam(dia, d).isEmpty())
+    }
+
+    /** Uma transação: o último falha e nenhum dos anteriores fica gravado. */
+    @Test fun adicionarFeriadosComFalhaNaoDeixaNadaPelaMetade() = runTest {
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER falha BEFORE INSERT ON feriado WHEN NEW.nome = 'ruim' BEGIN SELECT RAISE(ABORT, 'disco'); END")
+        val erro = runCatching { repo.adicionarFeriados(listOf(Feriado(dia, "bom"), Feriado(dia.plusDays(1), "ruim"))) }
+        assertTrue(erro.isFailure)
+        assertTrue(repo.dados.first().feriados.isEmpty())
+        assertTrue(fila().isEmpty())
+    }
+
     @Test fun dadosReemiteAposEscrita() = runTest {
         val ch = Channel<Dados>(Channel.UNLIMITED)
         val job = launch(Dispatchers.Default) { repo.dados.collect { ch.send(it) } }

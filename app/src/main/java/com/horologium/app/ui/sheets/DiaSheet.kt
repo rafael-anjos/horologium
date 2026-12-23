@@ -110,6 +110,7 @@ fun DiaSheet(
     val bs = r.batidas
     val proximas = remember(bs) { proximasBatidas(bs) }
     val abono = dados.abonos.firstOrNull { it.data == data }
+    val feriado = dados.feriados.firstOrNull { it.data == data }
     val folga = regraEm(data, dados)?.escala?.folga == true
     var erro by remember { mutableStateOf<String?>(null) }
     var edicao by remember { mutableStateOf<Edicao?>(null) }
@@ -129,8 +130,9 @@ fun DiaSheet(
             r.violacoes.forEach { v ->
                 Chip("Violação: ${textoViolacao(v, dados.violacoes.first { it.tipo == v }.limiteMin)}", c.warnT)
             }
-            if (abono != null) Chip("Abonado") else if (folga) Chip("Folga")
+            if (abono != null) Chip("Abonado") else if (folga) Chip("Folga") else if (feriado != null) Chip("Feriado")
         }
+        feriado?.let { Text("Feriado: ${it.nome}", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
         abono?.let { Text("Motivo: ${it.motivo}", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
@@ -145,7 +147,7 @@ fun DiaSheet(
 
         Column {
             if (bs.isEmpty()) Text(
-                when { folga -> "Dia de folga na escala."; abono != null -> "Dia abonado."; else -> "Nenhuma batida neste dia." },
+                when { folga -> "Dia de folga na escala."; feriado != null -> "Dia de feriado."; abono != null -> "Dia abonado."; else -> "Nenhuma batida neste dia." },
                 color = c.muted, modifier = Modifier.padding(vertical = 12.dp),
             )
             bs.forEachIndexed { k, b ->

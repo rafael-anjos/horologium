@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
   resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
-  regrasAGuardar, relatorioCsv,
+  regrasAGuardar, feriadosNacionais, nacionaisQueFaltam, relatorioCsv,
 } from '../calculo.js'
 
 // 2026-11-22 domingo, 23 segunda ... 28 sábado
@@ -27,8 +27,8 @@ const b = (dia, tipo, hhmm) => ({ id: `b${seq++}`, dataJornada: dia, tipo, horar
 const TIPOS = ['INICIO', 'SAIDA_ALMOCO', 'RETORNO', 'FIM']
 const jornada = (dia, ...h) => h.map((x, i) => b(dia, TIPOS[i], x))
 const inicioFim = (dia, i, f) => [b(dia, 'INICIO', i), b(dia, 'FIM', f)]
-const dados = (batidas = [], { abonos = [], lidos = new Set(), esc = escala, vio = violacoes, config = configApp, anterior = [] } = {}) =>
-  ({ escala: esc, escalaAnterior: anterior, batidas, abonos, violacoes: vio, lidos, config })
+const dados = (batidas = [], { abonos = [], lidos = new Set(), esc = escala, vio = violacoes, config = configApp, anterior = [], feriados = [] } = {}) =>
+  ({ escala: esc, escalaAnterior: anterior, batidas, abonos, feriados, violacoes: vio, lidos, config })
 const dia = (data, hoje, d) => {
   const rs = resumos({ inicio: data, fim: data }, hoje, d)
   assert.equal(rs.length, 1)
@@ -410,13 +410,71 @@ test('regrasAGuardar_protegeDiasRealizados_umaVezPorDia', () => {
   assert.deepEqual(regrasAGuardar([1], ter, dados(bs, { anterior: [guardada] })), [])
 })
 
+// feriados (D37)
+
+test('feriadosNacionais_sextaFeiraSantaSegueAPascoa', () => {
+  // Páscoa: 31/03/2024, 20/04/2025, 05/04/2026, 28/03/2027 e 25/04/2038
+  assert.deepEqual([2024, 2025, 2026, 2027, 2038].map(a => feriadosNacionais(a).find(f => f.nome === 'Sexta-feira Santa').data),
+    ['2024-03-29', '2025-04-18', '2026-04-03', '2027-03-26', '2038-04-23'])
+})
+
+test('feriadosNacionais_listaCompletaEmOrdem', () => {
+  assert.deepEqual(feriadosNacionais(2026), [
+    { data: '2026-01-01', nome: 'Confraternização Universal' },
+    { data: '2026-04-03', nome: 'Sexta-feira Santa' },
+    { data: '2026-04-21', nome: 'Tiradentes' },
+    { data: '2026-05-01', nome: 'Dia do Trabalho' },
+    { data: '2026-09-07', nome: 'Independência do Brasil' },
+    { data: '2026-10-12', nome: 'Nossa Senhora Aparecida' },
+    { data: '2026-11-02', nome: 'Finados' },
+    { data: '2026-11-15', nome: 'Proclamação da República' },
+    { data: '2026-11-20', nome: 'Dia Nacional de Zumbi e da Consciência Negra' },
+    { data: '2026-12-25', nome: 'Natal' },
+  ])
+  assert.deepEqual(feriadosNacionais(2038).map(f => f.nome).slice(1, 3), ['Tiradentes', 'Sexta-feira Santa'])
+})
+
+test('nacionaisQueFaltam_deHojeAoFimDoAnoSeguinte_semRepetirData', () => {
+  const hoje = '2026-11-20', meu = { data: '2026-12-25', nome: 'Natal em família' }
+  const faltam = nacionaisQueFaltam(hoje, dados([], { feriados: [meu] }))
+  assert.deepEqual(faltam.slice(0, 2).map(f => f.data), ['2026-11-20', '2027-01-01'])
+  assert.equal(faltam.at(-1).data, '2027-12-25')
+  assert.equal(faltam.length, 11)
+  assert.deepEqual(nacionaisQueFaltam(hoje, dados([], { feriados: [...faltam, meu] })), [])
+})
+
+const local = (...datas) => datas.map(data => ({ data, nome: 'Local' }))
+
+test('feriado_metaZeroSemFalta_trabalhadoEExtra', () => {
+  const d = dados(inicioFim(seg, '08:00', '16:00'), { feriados: local(seg, ter, qua) })
+  const dias = resumos({ inicio: seg, fim: qua }, qua, d)
+  assert.deepEqual(dias.map(r => r.estado), ['FERIADO', 'FERIADO', 'HOJE'])
+  assert.deepEqual(dias.map(r => r.metaMin), [0, 0, 0])
+  assert.deepEqual(dias.map(r => r.saldoMin), [480, 0, 0])
+  assert.deepEqual(avisos(qua, d).map(a => a.tipo), ['EXTRA_ACIMA']) // nenhuma falta
+})
+
+test('feriado_comAbonoSegueFeriado_emFolgaSegueFolga', () => {
+  const d = dados([...inicioFim(sab, '08:00', '09:00'), ...inicioFim(seg, '08:00', '10:00')],
+    { abonos: [{ data: seg, motivo: 'x' }, { data: ter, motivo: 'x' }], feriados: local(dom, seg, ter) })
+  const dias = resumos({ inicio: dom, fim: ter }, qua, d)
+  assert.deepEqual(dias.map(r => r.estado), ['FOLGA', 'FERIADO', 'FERIADO'])
+  assert.deepEqual(dias.map(r => r.saldoMin), [0, 120, 0])
+})
+
+test('feriado_naoContaComoInicioDeUso', () => {
+  assert.equal(dia(seg, qua, dados(inicioFim(ter, '08:00', '16:00'), { feriados: local(sab, seg) })).estado, 'ANTES_DO_USO')
+  assert.equal(dia(qua, qua, dados([], { feriados: local(seg) })).estado, 'HOJE')
+  assert.equal(dia(ter, qua, dados([], { feriados: local(seg) })).estado, 'ANTES_DO_USO')
+})
+
 // montarDados (D17)
 
-const vazio = { escala_dia: [], escala_anterior: [], batida: [], abono: [], config_violacao: [], aviso_lido: [], config_app: [] }
+const vazio = { escala_dia: [], escala_anterior: [], batida: [], abono: [], feriado: [], config_violacao: [], aviso_lido: [], config_app: [] }
 
 test('montarDados_tudoVazio_daPadroes', () => {
   const d = montarDados(vazio)
-  assert.deepEqual(d, { ...PADROES, escalaAnterior: [], batidas: [], abonos: [], lidos: new Set() })
+  assert.deepEqual(d, { ...PADROES, escalaAnterior: [], batidas: [], abonos: [], feriados: [], lidos: new Set() })
   assert.deepEqual(PADROES.escala, escala)
   assert.deepEqual(PADROES.violacoes, violacoes)
   assert.deepEqual(PADROES.config, configApp)
@@ -433,6 +491,7 @@ test('montarDados_converteSnakeCaseDeTodasAsTabelas', () => {
     escala_anterior: [{ user_id: 'u', dia_semana: 1, ate: seg, minutos_min: 360, folga: false, tolerancia_min: 5 }],
     batida: [{ id: 'x', user_id: 'u', data_jornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }],
     abono: [{ user_id: 'u', data: ter, motivo: 'médico' }],
+    feriado: [{ user_id: 'u', data: ter, nome: 'Local' }],
     config_violacao: [{ user_id: 'u', tipo: 'EXTRA_ACIMA', limite_min: 30, ativa: false }],
     aviso_lido: [{ user_id: 'u', tipo: 'HORA_FALTA', data_jornada: ter }],
     config_app: [{ user_id: 'u', periodo_modo: 'CUSTOM', dia_ini: 1, dia_fim: 31, tema: 'ESCURO', paleta: 'FLORESTA', tolerancia_min: 10 }],
@@ -440,6 +499,7 @@ test('montarDados_converteSnakeCaseDeTodasAsTabelas', () => {
   assert.deepEqual(d.escalaAnterior, [{ diaSemana: 1, ate: seg, minutosMin: 360, folga: false, toleranciaMin: 5 }])
   assert.deepEqual(d.batidas, [{ id: 'x', dataJornada: seg, tipo: 'INICIO', horario: `${seg}T08:00:00`, editada: true }])
   assert.deepEqual(d.abonos, [{ data: ter, motivo: 'médico' }])
+  assert.deepEqual(d.feriados, [{ data: ter, nome: 'Local' }])
   assert.deepEqual(d.violacoes, [...violacoes.slice(0, 2), { tipo: 'EXTRA_ACIMA', limiteMin: 30, ativa: false }])
   assert.deepEqual(d.lidos, new Set([`HORA_FALTA|${ter}`]))
   assert.deepEqual(d.config, { ...custom(1, 31), tema: 'ESCURO', paleta: 'FLORESTA', toleranciaMin: 10 })
@@ -509,4 +569,11 @@ test('relatorioCsv_motivo_formulaGanhaApostrofoEAspasRfc4180', () => {
 test('relatorioCsv_periodoSemDias_soCabecalhoETotal', () => {
   const d = dados(jornada(ter, '08:00', '12:00', '13:00', '17:00'))
   assert.equal(relatorioCsv({ inicio: dom, fim: seg }, qua, d), CABECALHO + '\r\nTotal;;;;;;0:00;;0:00;;\r\n')
+})
+
+test('relatorioCsv_feriadoNaSituacao', () => {
+  const d = dados(inicioFim(seg, '08:00', '09:00'), { feriados: local(seg, ter) })
+  assert.equal(relatorioCsv({ inicio: seg, fim: ter }, qua, d), CABECALHO +
+    '\r\n23/11/2026;Segunda-feira;08:00;;;09:00;1:00;0:00;1:00;feriado;' +
+    '\r\n24/11/2026;Terça-feira;;;;;0:00;0:00;0:00;feriado;\r\nTotal;;;;;;1:00;;1:00;;\r\n')
 })

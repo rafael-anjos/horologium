@@ -7,8 +7,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [EscalaDiaE::class, EscalaAnteriorE::class, BatidaE::class, AbonoE::class, ConfigViolacaoE::class, AvisoLidoE::class, ConfigAppE::class, FilaSync::class],
-    version = 3,
+    entities = [EscalaDiaE::class, EscalaAnteriorE::class, BatidaE::class, AbonoE::class, FeriadoE::class, ConfigViolacaoE::class, AvisoLidoE::class, ConfigAppE::class, FilaSync::class],
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Conversores::class)
@@ -31,6 +31,12 @@ abstract class AppDatabase : RoomDatabase() {
                         "folga INTEGER NOT NULL, tolerancia_min INTEGER NOT NULL, PRIMARY KEY(dia_semana, ate))"
                 )
             }
+        }
+
+        /** D37: feriados; quem já usa começa sem nenhum, com os mesmos saldos de antes. */
+        val MIGRACAO_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) =
+                db.execSQL("CREATE TABLE feriado (data TEXT NOT NULL, nome TEXT NOT NULL, PRIMARY KEY(data))")
         }
 
         // Padrões do doc §5.4; não entram na fila_sync (o T7 decide o que sobe no login).

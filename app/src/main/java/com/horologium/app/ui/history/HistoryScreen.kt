@@ -97,7 +97,7 @@ private enum class Busca(val rotulo: String) { DIA("Dia"), MES("Mês"), ANO("Ano
 private enum class Filtro(val rotulo: String) { TODOS("Todos"), EXTRAS("Extras"), FALTAS("Faltas") }
 
 private val fd20 = Display.copy(fontSize = 20.sp, lineHeight = 22.sp)
-private val DDMMAAAA = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+internal val DDMMAAAA = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private const val DIA_MS = 86_400_000L
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -210,10 +210,11 @@ private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -
         temFim -> "Jornada encerrada"
         r.estado == EstadoDia.ABONO -> "Abonado"
         r.estado == EstadoDia.FOLGA -> "Folga"
+        r.estado == EstadoDia.FERIADO -> "Feriado"
         else -> "Sem lançamento"
     }
     val detalhe = when {
-        bs.isEmpty() -> when (r.estado) { EstadoDia.FOLGA -> "sem escala"; EstadoDia.ABONO -> "dia abonado"; else -> "nenhuma batida" }
+        bs.isEmpty() -> when (r.estado) { EstadoDia.FOLGA -> "sem escala"; EstadoDia.FERIADO -> "dia de feriado"; EstadoDia.ABONO -> "dia abonado"; else -> "nenhuma batida" }
         temFim -> "${hhmm(bs.first().horario)} – ${hhmm(bs.last().horario)}"
         aberta -> "${hhmm(bs.first().horario)} – em andamento"
         else -> hhmm(bs.first().horario) + (if (bs.size > 1) " – ${hhmm(bs.last().horario)}" else "") + " · falta o fim"
@@ -221,6 +222,7 @@ private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -
     val chip = when {
         r.estado == EstadoDia.HOJE && !temFim -> "hoje"
         r.saldoMin == 0 && r.estado == EstadoDia.FOLGA -> "folga"
+        r.saldoMin == 0 && r.estado == EstadoDia.FERIADO -> "feriado"
         r.saldoMin == 0 && r.estado == EstadoDia.ABONO -> "abono"
         else -> sg(r.saldoMin)
     }
@@ -263,7 +265,7 @@ private fun Setas(texto: String, anterior: () -> Unit, proximo: () -> Unit) {
 /** D33: campo de data ([selo] = false quando dois dividem a linha): abre o DatePicker M3; só datas em [min]..[max]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CampoData(rotulo: String, data: LocalDate, modifier: Modifier = Modifier, selo: Boolean = true, min: LocalDate = LocalDate.MIN, max: LocalDate, onData: (LocalDate) -> Unit) {
+internal fun CampoData(rotulo: String, data: LocalDate, modifier: Modifier = Modifier, selo: Boolean = true, min: LocalDate = LocalDate.MIN, max: LocalDate = LocalDate.MAX, onData: (LocalDate) -> Unit) {
     val c = Horologium.colors
     var aberto by rememberSaveable { mutableStateOf(false) }
     val toque = remember { MutableInteractionSource() }

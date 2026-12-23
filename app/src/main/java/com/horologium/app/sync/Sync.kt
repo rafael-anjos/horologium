@@ -28,6 +28,7 @@ private const val PAGINA = 1000 // max-rows padrão do PostgREST no Supabase (co
 // Ordem estável (colunas da PK) para a paginação não pular nem repetir linhas.
 private val ORDEM = mapOf(
     "escala_dia" to listOf("dia_semana"), "escala_anterior" to listOf("dia_semana", "ate"), "batida" to listOf("id"), "abono" to listOf("data"),
+    "feriado" to listOf("data"),
     "config_violacao" to listOf("tipo"), "aviso_lido" to listOf("data_jornada", "tipo"), "config_app" to listOf("user_id"),
 )
 
@@ -44,7 +45,7 @@ private suspend fun baixar(remoto: Remoto, tabela: String, userId: String): List
 // Colunas da PK no Postgres além de user_id, a partir da chave da fila (contrato do T1b).
 private fun chaveColunas(tabela: String, chave: String): Map<String, String> = when (tabela) {
     "batida" -> mapOf("id" to chave)
-    "abono" -> mapOf("data" to chave)
+    "abono", "feriado" -> mapOf("data" to chave)
     "escala_dia" -> mapOf("dia_semana" to chave)
     "escala_anterior" -> chave.split("|").let { (d, a) -> mapOf("dia_semana" to d, "ate" to a) }
     "config_violacao" -> mapOf("tipo" to chave)
@@ -85,6 +86,7 @@ private suspend fun linhaLocal(dao: HorologiumDao, tabela: String, chave: String
             "horario" to it.horario.toString(), "editada" to it.editada)
     }
     "abono" -> dao.abono(LocalDate.parse(chave))?.let { mapOf("data" to it.data.toString(), "motivo" to it.motivo) }
+    "feriado" -> dao.feriado(LocalDate.parse(chave))?.let { mapOf("data" to it.data.toString(), "nome" to it.nome) }
     "escala_dia" -> dao.escalaDia(chave.toInt())?.let { mapOf("dia_semana" to it.diaSemana, "minutos_min" to it.minutosMin, "folga" to it.folga) }
     "escala_anterior" -> chave.split("|").let { (d, a) -> dao.escalaAnterior(d.toInt(), LocalDate.parse(a)) }?.let {
         mapOf("dia_semana" to it.diaSemana, "ate" to it.ate.toString(), "minutos_min" to it.minutosMin, "folga" to it.folga, "tolerancia_min" to it.toleranciaMin)
@@ -131,13 +133,13 @@ suspend fun restaurarOuSair(restaurar: suspend () -> Unit, sair: suspend () -> U
 }
 
 /**
- * Login: batida/abono/aviso_lido por união; escala/violações/config vêm da nuvem; depois enfileira tudo que é local.
+ * Login: batida/abono/feriado/aviso_lido por união; escala/violações/config vêm da nuvem; depois enfileira tudo que é local.
  * Baixa tudo antes de tocar no banco: falha de rede não deixa restauração pela metade.
  */
 suspend fun restaurar(db: AppDatabase, remoto: Remoto, userId: String) = mesclar(db, remoto, userId, puxando = false)
 
 /**
- * D18: a nuvem substitui o local por chave (última escrita vence); batida/abono/aviso_lido só locais e sem pendência são apagados.
+ * D18: a nuvem substitui o local por chave (última escrita vence); batida/abono/feriado/aviso_lido só locais e sem pendência são apagados.
  * shortcut: só puxa ao abrir o processo e depois de cada envio, sem realtime; usar Supabase Realtime ou pull-to-refresh se o uso em dois aparelhos ao mesmo tempo incomodar.
  */
 suspend fun puxar(db: AppDatabase, remoto: Remoto, userId: String) = mesclar(db, remoto, userId, puxando = true)
@@ -153,6 +155,7 @@ private suspend fun mesclar(db: AppDatabase, remoto: Remoto, userId: String, pux
             BatidaE(it.s("id"), LocalDate.parse(it.s("data_jornada")), TipoBatida.valueOf(it.s("tipo")), LocalDateTime.parse(it.s("horario")), it.b("editada"))
         }
         val abonos = nuvem.getValue("abono").map { AbonoE(LocalDate.parse(it.s("data")), it.s("motivo")) }
+        val feriados = nuvem.getValue("feriado").map { FeriadoE(LocalDate.parse(it.s("data")), it.s("nome")) }
         val lidos = nuvem.getValue("aviso_lido").map { AvisoLidoE(TipoAviso.valueOf(it.s("tipo")), LocalDate.parse(it.s("data_jornada"))) }
         fun AvisoLidoE.chave() = "${tipo.name}|$dataJornada"
         if (puxando) {
@@ -160,13 +163,17 @@ private suspend fun mesclar(db: AppDatabase, remoto: Remoto, userId: String, pux
             dao.idsBatidas().filter { it !in idsNuvem && livre("batida", it) }.forEach { dao.excluirBatida(it) }
             val datasNuvem = abonos.map { it.data }.toSet()
             dao.datasAbonos().filter { it !in datasNuvem && livre("abono", it.toString()) }.forEach { dao.excluirAbono(it) }
+            val feriadosNuvem = feriados.map { it.data }.toSet()
+            dao.datasFeriados().filter { it !in feriadosNuvem && livre("feriado", it.toString()) }.forEach { dao.excluirFeriado(it) }
             dao.todosLidos().filter { it !in lidos && livre("aviso_lido", it.chave()) }.forEach { dao.excluir(it) }
             batidas.filter { livre("batida", it.id) }.forEach { dao.upsert(it) }
             abonos.filter { livre("abono", it.data.toString()) }.forEach { dao.upsert(it) }
+            feriados.filter { livre("feriado", it.data.toString()) }.forEach { dao.upsert(it) }
             lidos.filter { livre("aviso_lido", it.chave()) }.forEach { dao.upsert(it) }
         } else {
             batidas.filter { livre("batida", it.id) }.forEach { dao.inserirSeNovo(it) }
             abonos.filter { livre("abono", it.data.toString()) }.forEach { dao.inserirSeNovo(it) }
+            feriados.filter { livre("feriado", it.data.toString()) }.forEach { dao.inserirSeNovo(it) }
             lidos.filter { livre("aviso_lido", it.chave()) }.forEach { dao.inserirSeNovo(it) }
         }
         nuvem.getValue("escala_dia").filter { livre("escala_dia", it.s("dia_semana")) }.forEach {
@@ -219,13 +226,13 @@ suspend fun limparESair(limpar: suspend () -> Unit, sair: suspend () -> Unit) = 
     sair()
 }
 
-/** D15: apaga o Room inteiro (7 tabelas + fila), grava o seed de novo e zera a flag, numa transação só. */
+/** D15: apaga o Room inteiro (8 tabelas + fila), grava o seed de novo e zera a flag, numa transação só. */
 // soComFilaVazia: o Sair checa na mesma transação, para nenhuma alteração não enviada sumir entre a checagem e a limpeza.
 suspend fun limparAparelho(db: AppDatabase, prefs: SharedPreferences, soComFilaVazia: Boolean = false) {
     db.withTransaction {
         if (soComFilaVazia) check(db.dao().fila().isEmpty()) { "Há alterações não enviadas" }
         val sql = db.openHelper.writableDatabase
-        listOf("escala_dia", "escala_anterior", "batida", "abono", "config_violacao", "aviso_lido", "config_app", "fila_sync").forEach { sql.execSQL("DELETE FROM $it") }
+        listOf("escala_dia", "escala_anterior", "batida", "abono", "feriado", "config_violacao", "aviso_lido", "config_app", "fila_sync").forEach { sql.execSQL("DELETE FROM $it") }
         AppDatabase.semear(sql)
     }
     prefs.edit { remove(RESTAURADO) }

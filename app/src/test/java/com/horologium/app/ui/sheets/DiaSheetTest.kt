@@ -22,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.Abono
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.TipoBatida.FIM
 import com.horologium.app.domain.TipoBatida.INICIO
 import com.horologium.app.ui.HorologiumViewModel
@@ -118,6 +119,15 @@ class DiaSheetTest {
         rule.waitUntil(5_000) { runBlocking { repo.dados.first().abonos } == listOf(Abono(dia, "   Atestado".trim())) }
         rule.onNodeWithText("Remover abono").assertExists()
         rule.onNodeWithText("Motivo: Atestado").assertExists()
+    }
+
+    @Test fun feriadoMostraONomeEAindaAceitaAbono() {
+        runBlocking { repo.salvarFeriado(Feriado(dia, "Aniversário da cidade")) }
+        abrir()
+        rule.onNodeWithText("Feriado").assertExists()
+        rule.onNodeWithText("Feriado: Aniversário da cidade").assertExists()
+        rule.onNodeWithText("Hora extra +9h00").assertExists()
+        rule.onNodeWithText("Abono").assertExists()
     }
 
     /** Correção e abono não ficam abertos juntos; abrir um limpa o erro do outro. O diálogo diz qual batida corrige. */

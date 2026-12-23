@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
-const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql', '0005_escala_anterior_tolerancia.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql', '0005_escala_anterior_tolerancia.sql', '0006_feriado.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 // shortcut: stub mínimo do Supabase (auth.uid via GUC, roles, default privileges do schema public); validar no Supabase real antes de produção.
 const stubSupabase = `
@@ -27,6 +27,7 @@ const tabelas = {
   escala_dia: { cols: 'dia_semana, minutos_min, folga', vals: '1, 480, false', set: 'folga = true' },
   escala_anterior: { cols: 'dia_semana, ate, minutos_min, folga, tolerancia_min', vals: "1, '2026-11-02', 480, false, 0", set: 'minutos_min = 360' },
   abono: { cols: 'data, motivo', vals: "'2026-11-02', 'médico'", set: "motivo = 'x'" },
+  feriado: { cols: 'data, nome', vals: "'2026-12-25', 'Natal'", set: "nome = 'x'" },
   config_violacao: { cols: 'tipo, limite_min, ativa', vals: "'ALMOCO_ACIMA', 120, true", set: 'limite_min = 90' },
   aviso_lido: { cols: 'tipo, data_jornada', vals: "'HORA_FALTA', '2026-11-02'", set: "data_jornada = '2026-11-03'" },
   config_app: { cols: 'periodo_modo, dia_ini, dia_fim, tema, paleta', vals: "'ULTIMOS_30', 21, 20, 'SISTEMA', 'MARINHO'", set: "paleta = 'COBALTO'" },
@@ -91,6 +92,8 @@ test('CHECKs rejeitam valores fora do contrato', async () => {
     'insert into escala_dia (dia_semana, minutos_min, folga) values (8, 480, false)',
     'insert into escala_dia (dia_semana, minutos_min, folga) values (2, 1441, false)',
     "insert into abono (data, motivo) values ('2026-11-04', '  ')",
+    "insert into feriado (data, nome) values ('2026-11-04', '  ')",
+    `insert into feriado (data, nome) values ('2026-11-04', '${'x'.repeat(61)}')`,
     "insert into config_violacao (tipo, limite_min) values ('HORA_FALTA', 10)",
     "insert into aviso_lido (tipo, data_jornada) values ('OUTRO', '2026-11-02')",
     "update config_app set dia_ini = 32",

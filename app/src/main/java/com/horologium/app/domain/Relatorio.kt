@@ -11,6 +11,7 @@ val EstadoDia.texto get() = when (this) {
     EstadoDia.SEM_LANCAMENTO -> "sem lançamento"
     EstadoDia.ABONO -> "abonado"
     EstadoDia.FOLGA -> "folga"
+    EstadoDia.FERIADO -> "feriado"
     EstadoDia.HOJE -> "hoje"
     EstadoDia.FUTURO -> "ainda não aconteceu"
     EstadoDia.ANTES_DO_USO -> "antes do início do uso"

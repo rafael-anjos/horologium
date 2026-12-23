@@ -7,7 +7,7 @@ _Rascunho. Revise, preencha os campos entre [colchetes] e publique numa URL púb
 O Horologium é um app pessoal de controle de ponto, para Android e web (https://horologium-prototipo.pages.dev), mantido por [nome do responsável] ("nós"). Esta política explica quais dados o app trata e por quê. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).
 
 ## Quais dados tratamos
-- **Registros de ponto e configurações:** horários de batida, abonos e o motivo informado, escala semanal, limites de violação, período dos cards e tema.
+- **Registros de ponto e configurações:** horários de batida, abonos e o motivo informado, feriados e seus nomes, escala semanal, limites de violação, período dos cards e tema.
 - **E-mail e senha:** a conta é obrigatória para usar o app. A senha é gerenciada pelo serviço de autenticação e nós não temos acesso a ela.
 - **Dados técnicos de conexão:** endereço IP, data e hora de acesso. São registrados pelo provedor da nuvem por segurança.
 
@@ -27,7 +27,7 @@ Os dados na nuvem ficam guardados enquanto a conta existir. Quando você exclui 
 
 ## Seus direitos (LGPD)
 Você pode acessar, corrigir e excluir seus dados a qualquer momento:
-- **Corrigir:** pelo próprio app, editando batidas, abonos e configurações.
+- **Corrigir:** pelo próprio app, editando batidas, abonos, feriados e configurações.
 - **Excluir a conta e os dados:** no app Android ou na web, em Perfil → Conta → Excluir conta. Também é possível pedir por e-mail; veja [docs/exclusao-de-conta.md](exclusao-de-conta.md), a página pública em [URL].
 - **Dúvidas ou outros pedidos:** [e-mail de contato].
 

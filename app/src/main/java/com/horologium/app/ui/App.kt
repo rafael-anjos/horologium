@@ -130,7 +130,8 @@ internal fun Telas(vm: HorologiumViewModel) {
                     when (it) {
                         Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abertura, abrir)
                         Aba.HISTORICO -> HistoryScreen(dados, hoje, vm::exportar, abrir)
-                        Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig)
+                        Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig,
+                            vm::salvarFeriado, vm::adicionarFeriados, vm::removerFeriado)
                     }
                 }
             }

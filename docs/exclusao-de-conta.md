@@ -7,7 +7,7 @@ _Rascunho da página pública que a Play Store exige. Publique numa URL e inform
 2. No cartão **Conta**, toque em **Excluir conta**.
 3. Confirme.
 
-Na hora, isso apaga a conta e todos os registros na nuvem: batidas, abonos, escala, limites e configurações. Excluindo pelo app Android, os registros daquele aparelho também são apagados na hora. Excluindo pela web, um aparelho Android onde a conta estava aberta volta à tela de login, e os registros que ficaram nele são apagados quando outra conta entrar, ou quando você desinstalar o app ou apagar os dados dele.
+Na hora, isso apaga a conta e todos os registros na nuvem: batidas, abonos, feriados, escala, limites e configurações. Excluindo pelo app Android, os registros daquele aparelho também são apagados na hora. Excluindo pela web, um aparelho Android onde a conta estava aberta volta à tela de login, e os registros que ficaram nele são apagados quando outra conta entrar, ou quando você desinstalar o app ou apagar os dados dele.
 
 ## Sem o app
 Mande um e-mail para **[e-mail de contato]** a partir do endereço da conta, com o assunto "Excluir conta Horologium". Excluímos a conta e todos os dados associados em até [7] dias e confirmamos por e-mail.

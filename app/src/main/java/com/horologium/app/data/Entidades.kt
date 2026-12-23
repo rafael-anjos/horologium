@@ -37,6 +37,10 @@ data class BatidaE(
 @Entity(tableName = "abono")
 data class AbonoE(@PrimaryKey val data: LocalDate, val motivo: String)
 
+// D37
+@Entity(tableName = "feriado")
+data class FeriadoE(@PrimaryKey val data: LocalDate, val nome: String)
+
 @Entity(tableName = "config_violacao")
 data class ConfigViolacaoE(@PrimaryKey val tipo: TipoViolacao, @ColumnInfo(name = "limite_min") val limiteMin: Int, val ativa: Boolean)
 

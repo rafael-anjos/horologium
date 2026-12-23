@@ -19,6 +19,7 @@ class HorologiumRepository(private val db: AppDatabase) {
                 v.map { it.toDomain() }, l.map { AvisoLido(it.tipo, it.dataJornada) }.toSet(), ConfigApp())
         }.combine(dao.config()) { d, c -> d.copy(config = c?.toDomain() ?: ConfigApp()) }
             .combine(dao.escalaAnterior()) { d, r -> d.copy(escalaAnterior = r.map { it.toDomain() }) }
+            .combine(dao.feriados()) { d, f -> d.copy(feriados = f.map { Feriado(it.data, it.nome) }) }
 
     suspend fun baterPonto(tipo: TipoBatida, agora: LocalDateTime = LocalDateTime.now()): Batida = db.withTransaction {
         val data = agora.toLocalDate() // shortcut: D11, jornada que cruza meia-noite só por lançamento retroativo; usar a jornada aberta mais recente se houver turno noturno
@@ -51,6 +52,27 @@ class HorologiumRepository(private val db: AppDatabase) {
     suspend fun removerAbono(data: LocalDate) = db.withTransaction {
         dao.excluirAbono(data)
         dao.enfileirar(FilaSync(tabela = "abono", chave = data.toString(), op = OpSync.DELETE))
+    }
+
+    /** D37: um por data; gravar de novo a mesma data troca o nome. */
+    suspend fun salvarFeriado(f: Feriado) = db.withTransaction {
+        require(f.nome.isNotBlank()) { "Informe o nome do feriado" }
+        require(f.nome.length <= 60) { "O nome do feriado deve ter até 60 caracteres" }
+        dao.upsert(FeriadoE(f.data, f.nome))
+        dao.enfileirar(FilaSync(tabela = "feriado", chave = f.data.toString(), op = OpSync.UPSERT))
+    }
+
+    /** D37: "Adicionar nacionais" grava tudo ou nada e não troca o nome de uma data já gravada. */
+    suspend fun adicionarFeriados(novos: List<Feriado>) = db.withTransaction {
+        novos.forEach {
+            if (dao.inserirSeNovo(FeriadoE(it.data, it.nome)) != -1L)
+                dao.enfileirar(FilaSync(tabela = "feriado", chave = it.data.toString(), op = OpSync.UPSERT))
+        }
+    }
+
+    suspend fun removerFeriado(data: LocalDate) = db.withTransaction {
+        dao.excluirFeriado(data)
+        dao.enfileirar(FilaSync(tabela = "feriado", chave = data.toString(), op = OpSync.DELETE))
     }
 
     suspend fun salvarEscala(dia: EscalaDia, hoje: LocalDate = LocalDate.now()) = db.withTransaction {

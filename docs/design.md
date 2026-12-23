@@ -20,6 +20,7 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 ## 4. Regras de negócio
 4.1 Escala: por dia da semana, horas mínimas ou "Folga" (ex.: seg–sex 8h, sáb 4h, dom folga). Folga não gera falta.
 - **D34. Mudar a escala não recalcula o passado.** A regra nova vale a partir de hoje (ou de amanhã, se a jornada de hoje já foi encerrada). A regra antiga fica em `escala_anterior`, válida até o dia `ate`; só a primeira mudança do dia a guarda. Sem nenhum dia realizado, a mudança vale para tudo: é a conta nova ainda acertando a escala.
+- **D37. Feriado funciona como folga naquela data:** meta 0, sem falta, e o que for trabalhado é extra. Um registro por data, com nome (até 60 caracteres); gravar de novo a mesma data troca o nome. "Adicionar nacionais", no Perfil, grava os que faltam de hoje até 31/12 do ano seguinte, sem trocar nomes já gravados; Carnaval e Corpus Christi são ponto facultativo e não entram. Não há chave geral ligada: só muda o dia que a pessoa escolheu, inclusive no passado (D34). Feriado não conta como início de uso. Em dia de folga o estado continua folga; abono em feriado é permitido.
 4.2 Extras e faltas:
 - Saldo do dia = trabalhadas − mínimas da escala. Extras e faltas separadas; app exibe o saldo.
 - Trabalhadas contam só intervalos fechados: início→saída almoço e retorno→fim. Intervalo sem a batida que o fecha não conta.
@@ -39,7 +40,7 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 ## 5. Arquitetura
 5.2 SQLite é a fonte de verdade. Uma fila de sync envia alterações direto ao Supabase. Ao reinstalar, o app recupera a cópia da nuvem. Um único celular: sem resolução de conflitos.
 5.3 Até 100 mil usuários; cada usuário só vê os próprios dados.
-5.4 Modelo de dados — o app guarda só escala, batidas, abonos e configurações; o resto é calculado.
+5.4 Modelo de dados — o app guarda só escala, batidas, abonos, feriados e configurações; o resto é calculado.
 
 | Tabela | O que guarda |
 |---|---|
@@ -47,22 +48,24 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 | escala_anterior | Escala e tolerância que valeram até uma data (D34) |
 | batida | Data da jornada, tipo (início, saída almoço, retorno, fim), horário e marca editada |
 | abono | Data e motivo |
+| feriado | Data e nome (D37) |
 | config_violacao | Tipo (almoco_acima, almoco_abaixo, extra_acima), limite em min e se está ativa |
 | fila_sync | O que mudou e ainda não subiu |
 | aviso_lido | Tipo do aviso e data da jornada, só para avisos lidos |
 | config_app | Período dos cards da tela inicial (padrão 30 dias), tema, paleta e tolerância |
 
 Padrões: almoço acima 120, abaixo 60, extra acima 120. A data da jornada fica gravada na batida (não derivada do horário), para o dia não mudar ao editar perto da meia-noite.
-Nunca gravado: trabalhadas, saldo, extras/faltas do dia; falta automática (dia da escala, sem folga, sem abono, sem batida); jornada sem finalizar; violações (almoço só avaliado com saída e retorno; extra avaliada por jornada).
+Nunca gravado: trabalhadas, saldo, extras/faltas do dia; falta automática (dia da escala, sem folga, sem feriado, sem abono, sem batida); jornada sem finalizar; violações (almoço só avaliado com saída e retorno; extra avaliada por jornada).
 
 5.5 Estado do dia (pílula), primeira condição que se aplicar:
 1. É hoje → borda azul
 2. Folga na escala → cinza tracejada
-3. Abono lançado → cinza
-4. Dia da escala sem batida e sem abono → vermelha cheia
-5. Trabalhado, saldo positivo → preta com borda verde
-6. Trabalhado, saldo negativo → preta com borda vermelha
-7. Trabalhado, saldo zero → preta
+3. Feriado → igual à folga
+4. Abono lançado → cinza
+5. Dia da escala sem batida e sem abono → vermelha cheia
+6. Trabalhado, saldo positivo → preta com borda verde
+7. Trabalhado, saldo negativo → preta com borda vermelha
+8. Trabalhado, saldo zero → preta
 
 Inbox: três tipos de aviso — violação, hora falta na última jornada encerrada, jornada sem finalizar. Não lidos se acumulam. O app calcula os avisos e guarda só o lido (tipo + data); se uma correção faz o aviso deixar de valer, ele some.
 
@@ -74,5 +77,5 @@ Inbox: três tipos de aviso — violação, hora falta na última jornada encerr
 - Detalhe do dia: componente único (aberto por pílula, aviso ou histórico). Permite abono, corrigir batida e lançar batida. Toda alteração recebe "editada"; ordem impossível de batidas é rejeitada (ex.: retorno antes da saída).
 - Avisos: não lidos primeiro. Tocar leva ao dia e marca como lido.
 - Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe; exporta PDF e planilha (D36).
-- Perfil: escala, tolerância, violações, período dos cards, tema (claro/escuro) e paleta.
+- Perfil: escala, tolerância, feriados (os próximos 5, ou todos), violações, período dos cards, tema (claro/escuro) e paleta.
 6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões como teclas na cor de destaque, tipografia em dois níveis (rótulo pequeno cinza, número grande). Verde, vermelho e azul só para status. Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque. Fonte Manrope, seis paletas (Lima, Marinho, Floresta, Oceano, Vinho, Cobalto) com claro e escuro e as animações: ver [visual.md](visual.md) (D26–D33).

@@ -47,7 +47,8 @@ class CalculoTest {
         vio: List<ConfigViolacao> = violacoes,
         config: ConfigApp = ConfigApp(),
         anterior: List<RegraEscala> = emptyList(),
-    ) = Dados(esc, batidas, abonos, vio, lidos, config, anterior)
+        feriados: List<Feriado> = emptyList(),
+    ) = Dados(esc, batidas, abonos, vio, lidos, config, anterior, feriados)
 
     private fun dia(data: LocalDate, hoje: LocalDate, d: Dados) =
         resumos(Periodo(data, data), hoje, d).single()
@@ -399,6 +400,81 @@ class CalculoTest {
         val bs = inicioFim(seg, "08:00", "12:00") + inicioFim(ter, "08:00", "12:00")
         val av = avisos(qua, dados(bs, config = config))
         assertEquals(listOf(ter), av.map { it.dataJornada })
+    }
+
+    // feriados (D37)
+
+    @Test fun feriadosNacionais_sextaFeiraSantaSegueAPascoa() {
+        // Páscoa: 31/03/2024, 20/04/2025, 05/04/2026, 28/03/2027 e 25/04/2038
+        assertEquals(
+            listOf(d(2024, 3, 29), d(2025, 4, 18), d(2026, 4, 3), d(2027, 3, 26), d(2038, 4, 23)),
+            listOf(2024, 2025, 2026, 2027, 2038).map { a -> feriadosNacionais(a).single { it.nome == "Sexta-feira Santa" }.data },
+        )
+    }
+
+    @Test fun feriadosNacionais_listaCompletaEmOrdem() {
+        assertEquals(
+            listOf(
+                Feriado(d(2026, 1, 1), "Confraternização Universal"),
+                Feriado(d(2026, 4, 3), "Sexta-feira Santa"),
+                Feriado(d(2026, 4, 21), "Tiradentes"),
+                Feriado(d(2026, 5, 1), "Dia do Trabalho"),
+                Feriado(d(2026, 9, 7), "Independência do Brasil"),
+                Feriado(d(2026, 10, 12), "Nossa Senhora Aparecida"),
+                Feriado(d(2026, 11, 2), "Finados"),
+                Feriado(d(2026, 11, 15), "Proclamação da República"),
+                Feriado(d(2026, 11, 20), "Dia Nacional de Zumbi e da Consciência Negra"),
+                Feriado(d(2026, 12, 25), "Natal"),
+            ),
+            feriadosNacionais(2026),
+        )
+        assertEquals(listOf("Tiradentes", "Sexta-feira Santa"), feriadosNacionais(2038).map { it.nome }.slice(1..2))
+    }
+
+    @Test fun nacionaisQueFaltam_deHojeAoFimDoAnoSeguinte_semRepetirData() {
+        val hoje = d(2026, 11, 20)
+        val meu = Feriado(d(2026, 12, 25), "Natal em família")
+        val faltam = nacionaisQueFaltam(hoje, dados(feriados = listOf(meu)))
+        assertEquals(listOf(d(2026, 11, 20), d(2027, 1, 1)), faltam.take(2).map { it.data })
+        assertEquals(d(2027, 12, 25), faltam.last().data)
+        assertEquals(11, faltam.size)
+        assertEquals(emptyList<Feriado>(), nacionaisQueFaltam(hoje, dados(feriados = faltam + meu)))
+    }
+
+    @Test fun feriado_metaZeroSemFalta_trabalhadoEExtra() {
+        val d = dados(inicioFim(seg, "08:00", "16:00"), feriados = listOf(Feriado(seg, "Local"), Feriado(ter, "Local"), Feriado(qua, "Local")))
+        val (comBatida, semBatida, hoje) = resumos(Periodo(seg, qua), qua, d)
+        assertEquals(listOf(EstadoDia.FERIADO, EstadoDia.FERIADO, EstadoDia.HOJE), listOf(comBatida, semBatida, hoje).map { it.estado })
+        assertEquals(listOf(0, 0, 0), listOf(comBatida, semBatida, hoje).map { it.metaMin })
+        assertEquals(listOf(480, 0, 0), listOf(comBatida, semBatida, hoje).map { it.saldoMin })
+        assertEquals(listOf(TipoAviso.EXTRA_ACIMA), avisos(qua, d).map { it.tipo }) // nenhuma falta
+    }
+
+    @Test fun feriado_comAbonoSegueFeriado_emFolgaSegueFolga() {
+        val d = dados(
+            inicioFim(sab, "08:00", "09:00") + inicioFim(seg, "08:00", "10:00"),
+            abonos = listOf(Abono(seg, "x"), Abono(ter, "x")),
+            feriados = listOf(dom, seg, ter).map { Feriado(it, "Local") },
+        )
+        val dias = resumos(Periodo(dom, ter), qua, d)
+        assertEquals(listOf(EstadoDia.FOLGA, EstadoDia.FERIADO, EstadoDia.FERIADO), dias.map { it.estado })
+        assertEquals(listOf(0, 120, 0), dias.map { it.saldoMin })
+    }
+
+    @Test fun feriado_naoContaComoInicioDeUso() {
+        val d = dados(inicioFim(ter, "08:00", "16:00"), feriados = listOf(Feriado(sab, "Local"), Feriado(seg, "Local")))
+        assertEquals(EstadoDia.ANTES_DO_USO, dia(seg, qua, d).estado)
+        assertEquals(EstadoDia.HOJE, dia(qua, qua, dados(feriados = listOf(Feriado(seg, "Local")))).estado)
+        assertEquals(EstadoDia.ANTES_DO_USO, dia(ter, qua, dados(feriados = listOf(Feriado(seg, "Local")))).estado)
+    }
+
+    @Test fun relatorioCsv_feriadoNaSituacao() {
+        val d = dados(inicioFim(seg, "08:00", "09:00"), feriados = listOf(Feriado(seg, "Local"), Feriado(ter, "Local")))
+        assertEquals(
+            "$cabecalho\r\n23/11/2026;Segunda-feira;08:00;;;09:00;1:00;0:00;1:00;feriado;\r\n" +
+                "24/11/2026;Terça-feira;;;;;0:00;0:00;0:00;feriado;\r\nTotal;;;;;;1:00;;1:00;;\r\n",
+            relatorioCsv(Periodo(seg, ter), qua, d),
+        )
     }
 
     // relatório do mês (D36)

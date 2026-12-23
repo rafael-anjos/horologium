@@ -45,9 +45,38 @@ fun regraEm(data: LocalDate, d: Dados): RegraEscala? =
     d.escalaAnterior.filter { it.escala.diaSemana == data.dayOfWeek && it.ate >= data }.minByOrNull { it.ate }
         ?: d.escala.find { it.diaSemana == data.dayOfWeek }?.let { RegraEscala(it, LocalDate.MAX, d.config.toleranciaMin) }
 
+/** D37: feriados nacionais do ano, em ordem. Carnaval e Corpus Christi são ponto facultativo e ficam de fora. */
+fun feriadosNacionais(ano: Int): List<Feriado> {
+    // Páscoa pelo algoritmo gregoriano anônimo (Meeus)
+    val a = ano % 19
+    val b = ano / 100
+    val c = ano % 100
+    val h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30
+    val l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+    val n = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114
+    val pascoa = LocalDate.of(ano, n / 31, n % 31 + 1)
+    return listOf(
+        Feriado(LocalDate.of(ano, 1, 1), "Confraternização Universal"),
+        Feriado(pascoa.minusDays(2), "Sexta-feira Santa"),
+        Feriado(LocalDate.of(ano, 4, 21), "Tiradentes"),
+        Feriado(LocalDate.of(ano, 5, 1), "Dia do Trabalho"),
+        Feriado(LocalDate.of(ano, 9, 7), "Independência do Brasil"),
+        Feriado(LocalDate.of(ano, 10, 12), "Nossa Senhora Aparecida"),
+        Feriado(LocalDate.of(ano, 11, 2), "Finados"),
+        Feriado(LocalDate.of(ano, 11, 15), "Proclamação da República"),
+        Feriado(LocalDate.of(ano, 11, 20), "Dia Nacional de Zumbi e da Consciência Negra"),
+        Feriado(LocalDate.of(ano, 12, 25), "Natal"),
+    ).sortedBy { it.data }
+}
+
+/** D37: nacionais de hoje até 31/12 do ano seguinte, só em datas ainda sem feriado. */
+fun nacionaisQueFaltam(hoje: LocalDate, d: Dados): List<Feriado> =
+    listOf(hoje.year, hoje.year + 1).flatMap(::feriadosNacionais).filter { f -> f.data >= hoje && d.feriados.none { it.data == f.data } }
+
 fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
     val porDia = d.batidas.groupBy { it.dataJornada }
     val abonados = d.abonos.map { it.data }.toSet()
+    val feriados = d.feriados.map { it.data }.toSet()
     val inicioUso = (d.batidas.map { it.dataJornada } + abonados).minOrNull() ?: hoje
     val limites = d.violacoes.filter { it.ativa }.associate { it.tipo to it.limiteMin }
 
@@ -56,7 +85,8 @@ fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
         val regra = regraEm(data, d)
         val esc = regra?.escala
         val folga = esc?.folga == true
-        val meta = if (esc == null || folga) 0 else esc.minutosMin
+        val feriado = data in feriados
+        val meta = if (esc == null || folga || feriado) 0 else esc.minutosMin
         val abono = data in abonados
         val temFim = bs.any { it.tipo == FIM }
         val trab = trabalhadoMin(bs)
@@ -73,6 +103,7 @@ fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
             data == hoje -> EstadoDia.HOJE // antes de ANTES_DO_USO: inicioUso pode ser futuro (abono lançado adiante)
             data < inicioUso -> EstadoDia.ANTES_DO_USO
             folga -> EstadoDia.FOLGA
+            feriado -> EstadoDia.FERIADO
             abono -> EstadoDia.ABONO
             bs.isEmpty() && meta > 0 -> EstadoDia.SEM_LANCAMENTO
             saldo > 0 -> EstadoDia.POSITIVO

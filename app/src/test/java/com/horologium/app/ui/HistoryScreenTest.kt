@@ -15,9 +15,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.TipoBatida
 import com.horologium.app.ui.history.HistoryScreen
 import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -92,6 +94,17 @@ class HistoryScreenTest {
         rule.onNodeWithContentDescription("Próximo").performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithText("Exportar PDF").assertIsNotEnabled()
         rule.onNodeWithText("Exportar planilha").assertIsNotEnabled()
+    }
+
+    @Test
+    fun feriadoSemBatidaNaoApareceComoSemLancamento() {
+        runBlocking {
+            repo.dados.first().batidas.filter { it.dataJornada == zero }.asReversed().forEach { repo.excluirBatida(it.id) }
+            repo.salvarFeriado(Feriado(zero, "Local"))
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Feriado")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("dia de feriado").assertExists()
+        rule.onNodeWithText("feriado").assertExists()
     }
 
     @Test
