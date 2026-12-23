@@ -152,8 +152,8 @@ export function resumos(periodo, hoje, d) {
                     : saldo > 0 ? 'POSITIVO'
                       : saldo < 0 ? 'NEGATIVO'
                         : 'ZERO'
-    // Hoje sem batida em folga ou feriado não é "sem lançamento" nem "em andamento": as telas e o relatório dizem o tipo do dia.
-    const situacao = estado === 'HOJE' && bs.length === 0 ? (folga ? 'FOLGA' : feriado ? 'FERIADO' : estado) : estado
+    // Hoje sem batida em folga, feriado ou abono não é "sem lançamento" nem "em andamento": as telas e o relatório dizem o tipo do dia.
+    const situacao = estado === 'HOJE' && bs.length === 0 ? (folga ? 'FOLGA' : feriado ? 'FERIADO' : abono ? 'ABONO' : estado) : estado
     const s = hora(bs, SAIDA_ALMOCO), r = hora(bs, RETORNO)
     const almoco = s != null && r != null ? min(s, r) : null
     const violacoes = []

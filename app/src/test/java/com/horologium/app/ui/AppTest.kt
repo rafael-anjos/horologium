@@ -1,5 +1,9 @@
 package com.horologium.app.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
@@ -20,15 +25,18 @@ import com.horologium.app.domain.Tema
 import com.horologium.app.domain.TipoBatida
 import com.horologium.app.ui.theme.HorologiumTheme
 import com.horologium.app.ui.login.GateLogin
+import com.horologium.app.ui.profile.ProfileScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 class AppTest {
@@ -53,6 +61,20 @@ class AppTest {
             rule.waitUntil(5_000) { rule.onAllNodes(tela).fetchSemanticsNodes().isNotEmpty() }
             rule.onNode(tela).assertIsDisplayed()
         }
+    }
+
+    /** Com o Perfil aberto na virada do dia, a data padrão acompanha; a que a pessoa escolheu fica. */
+    @Test
+    fun dataPadraoDoFeriadoAcompanhaAViradaDoDia() {
+        var hoje by mutableStateOf(LocalDate.of(2026, 11, 23))
+        val dados = runBlocking { HorologiumRepository(db).dados.first() }
+        rule.setContent { HorologiumTheme { ProfileScreen(dados, hoje, {}, {}, {}, {}, {}, {}) } }
+        rule.onNodeWithText("23/11/2026").assertExists()
+        hoje = LocalDate.of(2026, 11, 24)
+        rule.onNodeWithText("24/11/2026").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("OK").performSemanticsAction(SemanticsActions.OnClick)
+        hoje = LocalDate.of(2026, 11, 25)
+        rule.onNodeWithText("24/11/2026").assertExists()
     }
 
     private fun abrirComGate(email: Flow<String?>) {

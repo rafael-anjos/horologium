@@ -117,6 +117,14 @@ class HistoryScreenTest {
     }
 
     @Test
+    fun hojeSemBatidaAbonadoDizAbonado() {
+        runBlocking { repo.abonar(hoje, "Atestado") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Abonado")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("dia abonado").assertExists()
+        rule.onNodeWithText("Sem lançamento").assertDoesNotExist()
+    }
+
+    @Test
     fun listaEmOrdemDecrescente() {
         assertTrue(topo("−1h00") < topo("+1h00")) // dia 24 acima do dia 23
     }

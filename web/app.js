@@ -70,6 +70,7 @@ const VIOLACOES = ['ALMOCO_ACIMA', 'ALMOCO_ABAIXO', 'EXTRA_ACIMA'];
 const ERRO_ORDEM = 'Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes.';
 const ERRO_FUTURO = 'Horário ainda não chegou.';
 const ERRO_REDE = 'Não foi possível salvar. Verifique a conexão.';
+const ERRO_ATUALIZAR = 'Não foi possível atualizar. Verifique a conexão.';
 
 /* ---------- estado ---------- */
 const TABELAS = ['escala_dia', 'escala_anterior', 'batida', 'abono', 'feriado', 'config_violacao', 'aviso_lido', 'config_app'];
@@ -193,7 +194,7 @@ async function adicionarNacionais() {
   // Num pedido só, e sem trocar o nome que outro aparelho já gravou: volta só o que entrou, e recarregar mostra o resto.
   const { data, error, status } = await sb.from('feriado').upsert(nacionaisQueFaltam(hoje, d).map(f => ({ ...f, user_id: uid })), { onConflict: CONFLITO('feriado'), ignoreDuplicates: true }).select('data');
   if (error) await falhou(error, status);
-  await carregar();
+  await carregar().catch(e => { throw e instanceof Regra ? e : new Error(ERRO_ATUALIZAR); }); // já gravou: não dizer que não salvou
   toast(pl(data.length, 'feriado adicionado', 'feriados adicionados'));
 }
 /** D34: dias já realizados ficam com a regra de quando aconteceram. Grava antes da mudança: se falhar, nada muda. */
@@ -530,7 +531,8 @@ function abrirSemana(from) {
       h('div', { class: 'list' }, sem.filter(r => r.estado !== 'FUTURO').map(r => {
         const andamento = r.data === hoje && !r.batidas.some(x => x.tipo === 'FIM');
         const min = andamento ? trabalhadoAoVivoMin(r.batidas, agora) : r.trabalhadoMin;
-        const c = r.situacao === 'FOLGA' && r.trabalhadoMin === 0 ? chip('Folga') : r.situacao === 'FERIADO' && r.trabalhadoMin === 0 ? chip('Feriado') : andamento ? chip('em andamento') : chip(sg(r.saldoMin), cor(r.saldoMin));
+        const tipoDia = r.trabalhadoMin === 0 && { FOLGA: 'Folga', FERIADO: 'Feriado', ABONO: 'Abonado' }[r.situacao];
+        const c = tipoDia ? chip(tipoDia) : andamento ? chip('em andamento') : chip(sg(r.saldoMin), cor(r.saldoMin));
         return h('div', { style: 'min-height:48px;justify-content:space-between' }, h('span', {}, diaCurto(r.data) + (r.data === hoje ? ' · hoje' : '')), h('span', { class: 'row' }, min > 0 ? fm(min) : '—', c));
       })),
     ];
@@ -604,7 +606,7 @@ function renderHist() {
 
   const linha = r => {
     const bs = r.batidas, temFim = bs.some(x => x.tipo === 'FIM'), aberta = r.estado === 'HOJE' && bs.length && !temFim;
-    const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.estado === 'ABONO' ? 'Abonado' : r.situacao === 'FOLGA' ? 'Folga' : r.situacao === 'FERIADO' ? 'Feriado' : 'Sem lançamento';
+    const titulo = r.semFinalizar ? 'Jornada sem finalizar' : aberta ? 'Jornada aberta' : temFim ? 'Jornada encerrada' : r.situacao === 'ABONO' ? 'Abonado' : r.situacao === 'FOLGA' ? 'Folga' : r.situacao === 'FERIADO' ? 'Feriado' : 'Sem lançamento';
     const det = !bs.length ? ({ FOLGA: 'sem escala', FERIADO: 'dia de feriado', ABONO: 'dia abonado' }[r.situacao] || 'nenhuma batida')
       : temFim ? `${hhmm(bs[0].horario)} – ${hhmm(bs[bs.length - 1].horario)}`
       : aberta ? `${hhmm(bs[0].horario)} – em andamento`
@@ -955,7 +957,7 @@ function saiu() {
 $('#b-tentar').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); data.session ? entrou(data.session) : saiu(); });
 $('#b-sair-e').addEventListener('click', () => sb.auth.signOut({ scope: 'local' }));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && L) carregar().catch(e => toast(e instanceof Regra ? e.message : 'Não foi possível atualizar. Verifique a conexão.'));
+  if (document.visibilityState === 'visible' && L) carregar().catch(e => toast(e instanceof Regra ? e.message : ERRO_ATUALIZAR));
 });
 // Não chamar o cliente dentro do callback (trava o lock do supabase-js): adia com setTimeout.
 sb.auth.onAuthStateChange((ev, s) => setTimeout(() => {

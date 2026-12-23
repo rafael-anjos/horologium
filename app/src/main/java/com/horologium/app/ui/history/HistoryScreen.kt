@@ -208,7 +208,7 @@ private fun LinhaDia(r: ResumoDia, hoje: Boolean, ultima: Boolean, onClick: () -
         r.semFinalizar -> "Jornada sem finalizar"
         aberta -> "Jornada aberta"
         temFim -> "Jornada encerrada"
-        r.estado == EstadoDia.ABONO -> "Abonado"
+        r.situacao == EstadoDia.ABONO -> "Abonado"
         r.situacao == EstadoDia.FOLGA -> "Folga"
         r.situacao == EstadoDia.FERIADO -> "Feriado"
         else -> "Sem lançamento"

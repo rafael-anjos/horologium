@@ -72,6 +72,7 @@ import com.horologium.app.ui.sheets.DiaSheet
 import com.horologium.app.ui.sheets.SemanaSheet
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
 
 sealed interface Sheet {
@@ -111,7 +112,7 @@ internal fun Telas(vm: HorologiumViewModel) {
     val dados by vm.dados.collectAsStateWithLifecycle()
     val hoje by vm.hoje.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(vm) { vm.mensagem.collect { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }
+    LaunchedEffect(vm) { vm.mensagem.collectLatest { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

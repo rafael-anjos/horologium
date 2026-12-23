@@ -217,7 +217,8 @@ fun ProfileScreen(
 private fun Feriados(d: Dados, hoje: LocalDate, salvar: (Feriado) -> Unit, adicionar: (List<Feriado>) -> Unit, remover: (LocalDate) -> Unit) {
     val c = Horologium.colors
     var todos by rememberSaveable { mutableStateOf(false) }
-    var data by rememberSaveable { mutableStateOf(hoje) }
+    var escolhida by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val data = escolhida ?: hoje
     var nome by rememberSaveable { mutableStateOf("") }
     val proximos = d.feriados.filter { it.data >= hoje }.take(5) // o DAO já ordena por data
     val lista = if (todos) d.feriados else proximos
@@ -233,7 +234,7 @@ private fun Feriados(d: Dados, hoje: LocalDate, salvar: (Feriado) -> Unit, adici
         }
     }
     if (d.feriados.size > proximos.size) Botao(if (todos) "Ver só os próximos" else "Ver todos (${d.feriados.size})", null, Modifier.fillMaxWidth(), suave = true) { todos = !todos }
-    CampoData("Data do feriado", data) { data = it }
+    CampoData("Data do feriado", data) { escolhida = it }
     Campo(nome, { nome = it.take(60) }, "Nome do feriado", IcPen)
     Botao("Adicionar feriado", IcPlus, Modifier.fillMaxWidth(), habilitado = nome.isNotBlank()) { salvar(Feriado(data, nome.trim())); nome = "" }
     val faltam = nacionaisQueFaltam(hoje, d)

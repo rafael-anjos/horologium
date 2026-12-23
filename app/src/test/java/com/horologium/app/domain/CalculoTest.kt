@@ -459,6 +459,15 @@ class CalculoTest {
         assertTrue(";feriado;\r\nTotal" in relatorioCsv(Periodo(ter, ter), ter, dados(feriados = feriados)))
     }
 
+    @Test fun situacao_hojeSemBatidaAbonadoDizAbono_folgaEFeriadoVencem() {
+        val abonos = listOf(dom, seg, ter).map { Abono(it, "x") }
+        fun situacao(hoje: LocalDate, batidas: List<Batida> = emptyList()) =
+            dia(hoje, hoje, dados(batidas, abonos, feriados = listOf(Feriado(ter, "Local")))).situacao
+        assertEquals(listOf(EstadoDia.FOLGA, EstadoDia.ABONO, EstadoDia.FERIADO), listOf(dom, seg, ter).map { situacao(it) })
+        assertEquals(EstadoDia.HOJE, situacao(seg, listOf(b(seg, INICIO, "08:00"))))
+        assertTrue(";abonado;x\r\nTotal" in relatorioCsv(Periodo(seg, seg), seg, dados(abonos = abonos)))
+    }
+
     @Test fun feriado_metaZeroSemFalta_trabalhadoEExtra() {
         val d = dados(inicioFim(seg, "08:00", "16:00"), feriados = listOf(Feriado(seg, "Local"), Feriado(ter, "Local"), Feriado(qua, "Local")))
         val (comBatida, semBatida, hoje) = resumos(Periodo(seg, qua), qua, d)

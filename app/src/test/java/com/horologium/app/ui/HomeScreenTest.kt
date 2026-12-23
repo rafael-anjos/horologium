@@ -19,6 +19,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.ConfigApp
+import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.PeriodoModo
 import com.horologium.app.ui.home.HomeScreen
 import com.horologium.app.ui.theme.HorologiumTheme
@@ -93,6 +94,25 @@ class HomeScreenTest {
         rule.onNodeWithText("Finalizar").performClick()
         espera(hasText("Jornada encerrada"))
         rule.onNodeWithText("Jornada encerrada").assertIsNotEnabled()
+    }
+
+    @Test
+    fun avisoNovoSubstituiOAnteriorEDesfazerContinua() {
+        val vm = HorologiumViewModel(HorologiumRepository(db))
+        rule.setContent { HorologiumApp(vm) }
+        espera(hasText("Iniciar expediente"))
+        vm.exportar { false }
+        espera(hasText("Não foi possível salvar o arquivo."))
+        val antes = rule.mainClock.currentTime
+        vm.salvarFeriado(Feriado(LocalDate.now(), "Local"))
+        espera(hasText("Feriado de", substring = true))
+        assertTrue(rule.mainClock.currentTime - antes < 2_000) // sozinho, o anterior ficaria 4 s
+
+        rule.onNodeWithText("Iniciar expediente").performClick()
+        espera(hasText("Desfazer"))
+        some(hasText("Feriado de", substring = true))
+        rule.onNodeWithText("Desfazer").performClick()
+        espera(hasText("Iniciar expediente"))
     }
 
     @Test

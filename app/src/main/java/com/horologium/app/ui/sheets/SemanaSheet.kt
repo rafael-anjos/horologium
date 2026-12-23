@@ -96,6 +96,7 @@ fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
                     when {
                         r.situacao == EstadoDia.FOLGA && r.trabalhadoMin == 0 -> Chip("Folga")
                         r.situacao == EstadoDia.FERIADO && r.trabalhadoMin == 0 -> Chip("Feriado")
+                        r.situacao == EstadoDia.ABONO && r.trabalhadoMin == 0 -> Chip("Abonado")
                         emAndamento -> Chip("em andamento")
                         else -> Chip(sg(r.saldoMin), if (r.saldoMin > 0) c.okT else if (r.saldoMin < 0) c.badT else c.muted)
                     }

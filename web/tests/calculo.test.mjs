@@ -472,6 +472,14 @@ test('situacao_hojeSemBatidaDizFolgaOuFeriado_comBatidaSegueHoje', () => {
   assert.match(relatorioCsv({ inicio: ter, fim: ter }, ter, dados([], { feriados: local(ter) })), /;feriado;\r\nTotal/)
 })
 
+test('situacao_hojeSemBatidaAbonadoDizAbono_folgaEFeriadoVencem', () => {
+  const abonos = [dom, seg, ter].map(data => ({ data, motivo: 'x' }))
+  const situacao = (hoje, batidas) => resumos({ inicio: hoje, fim: hoje }, hoje, dados(batidas, { abonos, feriados: local(ter) }))[0].situacao
+  assert.deepEqual([dom, seg, ter].map(h => situacao(h, [])), ['FOLGA', 'ABONO', 'FERIADO'])
+  assert.equal(situacao(seg, [b(seg, 'INICIO', '08:00')]), 'HOJE')
+  assert.match(relatorioCsv({ inicio: seg, fim: seg }, seg, dados([], { abonos })), /;abonado;x\r\nTotal/)
+})
+
 test('feriado_comAbonoSegueFeriado_emFolgaSegueFolga', () => {
   const d = dados([...inicioFim(sab, '08:00', '09:00'), ...inicioFim(seg, '08:00', '10:00')],
     { abonos: [{ data: seg, motivo: 'x' }, { data: ter, motivo: 'x' }], feriados: local(dom, seg, ter) })

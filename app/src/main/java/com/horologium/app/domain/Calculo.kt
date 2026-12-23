@@ -112,8 +112,14 @@ fun resumos(periodo: Periodo, hoje: LocalDate, d: Dados): List<ResumoDia> {
             saldo < 0 -> EstadoDia.NEGATIVO
             else -> EstadoDia.ZERO
         }
-        // Hoje sem batida em folga ou feriado não é "sem lançamento" nem "em andamento": as telas e o relatório dizem o tipo do dia.
-        val situacao = if (estado == EstadoDia.HOJE && bs.isEmpty()) (if (folga) EstadoDia.FOLGA else if (feriado) EstadoDia.FERIADO else estado) else estado
+        // Hoje sem batida em folga, feriado ou abono não é "sem lançamento" nem "em andamento": as telas e o relatório dizem o tipo do dia.
+        val situacao = when {
+            estado != EstadoDia.HOJE || bs.isNotEmpty() -> estado
+            folga -> EstadoDia.FOLGA
+            feriado -> EstadoDia.FERIADO
+            abono -> EstadoDia.ABONO
+            else -> estado
+        }
         val almoco = bs.hora(SAIDA_ALMOCO)?.let { s -> bs.hora(RETORNO)?.let { r -> min(s, r) } }
         val violacoes = buildList {
             limites[TipoViolacao.ALMOCO_ACIMA]?.let { if (almoco != null && almoco > it) add(TipoViolacao.ALMOCO_ACIMA) }

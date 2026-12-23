@@ -128,6 +128,13 @@ class SheetsTest {
         rule.onNodeWithText("em andamento").assertDoesNotExist()
     }
 
+    @Test fun semanaHojeSemBatidaAbonadoDizAbonado() {
+        runBlocking { repo.abonar(hoje, "Atestado") }
+        abrirSemana(hoje)
+        rule.onNodeWithText("Abonado").assertExists()
+        rule.onNodeWithText("em andamento").assertDoesNotExist()
+    }
+
     @Test fun semanaVirandoMes() {
         abrirSemana(LocalDate.of(2026, 12, 2))
         rule.onNodeWithText("29 de novembro a 5 de dezembro").assertExists()
