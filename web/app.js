@@ -117,17 +117,22 @@ async function baixar(t) {
     out.push(...data);
   }
 }
+let escritas = 0; // gravações confirmadas: uma carga que começou antes de uma delas voltaria sem ela
 async function carregar() {
-  const u = uid;
+  const u = uid, e = escritas;
   const r = await Promise.all(TABELAS.map(baixar));
   if (u !== uid) return; // trocou de conta durante o download: descarta para não misturar dados
+  if (e !== escritas) return carregar();
   L = Object.fromEntries(TABELAS.map((t, i) => [t, r[i]]));
   atualizar();
 }
 const mesmaChave = (t, a, b) => CHAVE[t].every(k => String(a[k]) === String(b[k]));
 async function gravar(t, linha) {
   const { error, status } = await sb.from(t).upsert({ ...linha, user_id: uid }, { onConflict: CONFLITO(t) });
+  // Outra tentativa, aba ou aparelho já gravou esta batida (0007): mostra o que está salvo.
+  if (t === 'batida' && error?.code === '23505') { await carregar(); throw new Error('Essa batida já estava salva.'); }
   if (error) await falhou(error, status);
+  escritas++;
   L[t] = L[t].filter(x => !mesmaChave(t, x, linha)).concat(linha);
 }
 async function apagar(t, chave) {
@@ -135,6 +140,7 @@ async function apagar(t, chave) {
   for (const [k, v] of Object.entries(chave)) q = q.eq(k, v);
   const { error, status } = await q;
   if (error) await falhou(error, status);
+  escritas++;
   L[t] = L[t].filter(x => !mesmaChave(t, x, chave));
 }
 /** Roda uma ação; erro de regra vai para [erroEl] (ou toast), erro de rede sempre em toast (D20). Devolve true se deu certo. */
@@ -143,12 +149,13 @@ let gravando = false;
 async function rodar(fn, erroEl) {
   if (gravando) return false;
   gravando = true;
+  const aviso = setTimeout(() => { document.body.classList.add('gravando'); toast('Salvando…'); clearTimeout(toastT); }, 300);
   if (erroEl) erroEl.textContent = '';
   try { await fn(); atualizar(); return true; }
   catch (e) {
     if (e instanceof Regra && erroEl) erroEl.textContent = e.message; else toast(e.message || ERRO_REDE);
     return false;
-  } finally { gravando = false; }
+  } finally { gravando = false; clearTimeout(aviso); document.body.classList.remove('gravando'); if (toastEl.textContent === 'Salvando…') esconderToast(); }
 }
 const exigir = (ok, msg) => { if (!ok) throw new Regra(msg); };
 const doDia = data => d.batidas.filter(b => b.dataJornada === data);
@@ -199,6 +206,7 @@ async function adicionarNacionais() {
   // Num pedido só, e sem trocar o nome que outro aparelho já gravou: volta só o que entrou, e recarregar mostra o resto.
   const { data, error, status } = await sb.from('feriado').upsert(nacionaisQueFaltam(hoje, d).map(f => ({ ...f, user_id: uid })), { onConflict: CONFLITO('feriado'), ignoreDuplicates: true }).select('data');
   if (error) await falhou(error, status);
+  escritas++;
   await carregar().catch(e => { throw e instanceof Regra ? e : new Error(ERRO_ATUALIZAR); }); // já gravou: não dizer que não salvou
   toast(pl(data.length, 'feriado adicionado', 'feriados adicionados'));
 }

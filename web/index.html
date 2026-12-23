@@ -98,6 +98,7 @@ button{touch-action:manipulation}
 /* Só quem recorta ganha a onda: solta, ela tem 680px e alarga a página no celular, levando a folha e a navegação junto */
 .btn,.ib,.fchip,.pals button,.list>button,button.card,.nav button{position:relative;overflow:hidden}
 .ap.btn,.card.ap .btn,.ap.ib:not(.nu){transform:translateY(5px);box-shadow:0 0 0 transparent;transition-duration:.07s}.ap.ib:not(.nu){transform:translateY(3px)}
+.gravando .btn{opacity:.55;pointer-events:none}
 .btn:disabled,.ib:disabled{background:var(--soft);color:var(--muted);box-shadow:none;transform:translateY(3px);cursor:default}.btn:disabled .i,.ib:disabled .i{color:inherit;opacity:.6}
 button.card.ap,.fchip.ap,.pals button.ap{transform:scale(.96);transition-duration:.07s}.list>button.ap{transform:scale(.98);transition-duration:.07s}
 .btn .i,.ib .i,.nav .i{transition:transform .4s var(--mola)}.ap .i{transform:scale(.8) rotate(-8deg);transition-duration:.07s}

@@ -38,7 +38,7 @@ class SyncTest {
 
     private class Fake(
         var falharEm: Int = -1, val nuvem: Map<String, List<JsonObject>> = emptyMap(), val selectFalha: String? = null,
-        val bloqueio: CompletableDeferred<Unit>? = null,
+        val bloqueio: CompletableDeferred<Unit>? = null, val repetida: String? = null,
     ) : Remoto {
         val noSelect = CompletableDeferred<Unit>()
         val chamadas = mutableListOf<String>()
@@ -46,6 +46,7 @@ class SyncTest {
         private var tentativas = 0
         override suspend fun upsert(tabela: String, linha: JsonObject, onConflict: String) {
             if (tentativas++ == falharEm) error("rede")
+            if (repetida != null && linha["id"]?.jsonPrimitive?.content == repetida) throw BatidaRepetida()
             chamadas += "UPSERT $tabela $onConflict"; linhas += linha
         }
         override suspend fun delete(tabela: String, filtros: Map<String, String>) {
@@ -62,6 +63,17 @@ class SyncTest {
             val l = nuvem[tabela].orEmpty()
             return l.subList(minOf(de.toInt(), l.size), minOf(ate.toInt() + 1, de.toInt() + 500, l.size))
         }
+    }
+
+    @Test fun batidaJaGravadaNaNuvemNaoTravaAFilaEFicaADaNuvem() = runTest {
+        restaurarEMarcar(db, Fake(), uid, prefs)
+        val local = repo.baterPonto(INICIO, dia.atTime(8, 1))
+        val daNuvem = buildJsonObject {
+            put("id", "nuvem"); put("data_jornada", "$dia"); put("tipo", "INICIO"); put("horario", "${dia}T08:00:00"); put("editada", false)
+        }
+        assertTrue(sincronizar(db, Fake(nuvem = mapOf("batida" to listOf(daNuvem)), repetida = local.id), uid, prefs))
+        assertTrue(dao.fila().isEmpty())
+        assertEquals(listOf("nuvem"), dao.batidasDoDia(dia).map { it.id })
     }
 
     @Test fun restauracaoPaginaAlemDe1000LinhasComOrdemEstavel() = runTest {
