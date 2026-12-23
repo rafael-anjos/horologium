@@ -102,7 +102,7 @@ private const val DIA_MS = 86_400_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HistoryScreen(dados: Dados?, hoje: LocalDate, exportar: (gravar: () -> Boolean) -> Unit = {}, abrir: (Sheet) -> Unit) {
+fun HistoryScreen(dados: Dados?, hoje: LocalDate, exportar: (gravar: () -> Boolean) -> Unit, abrir: (Sheet) -> Unit) {
     val d = dados ?: return
     val c = Horologium.colors
     var busca by rememberSaveable { mutableStateOf(Busca.MES) }
@@ -168,11 +168,11 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, exportar: (gravar: () -> Boole
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Aparelho sem app de arquivos lança exceção no launch.
-                    fun exportar(extensao: String, abrirSeletor: (String) -> Unit) {
+                    fun escolherArquivo(extensao: String, abrirSeletor: (String) -> Unit) {
                         runCatching { abrirSeletor("horologium-$a-a-$b.$extensao") }.onFailure { exportar { false } }
                     }
-                    Botao("Exportar PDF", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("pdf", pdf::launch) }
-                    Botao("Exportar planilha", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("csv", csv::launch) }
+                    Botao("Exportar PDF", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { escolherArquivo("pdf", pdf::launch) }
+                    Botao("Exportar planilha", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { escolherArquivo("csv", csv::launch) }
                 }
             }
             Spacer(Modifier.height(16.dp))

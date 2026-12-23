@@ -57,7 +57,7 @@ class HistoryScreenTest {
         jornada(zero, 8, 16) // 0h00
         rule.setContent {
             val d by repo.dados.collectAsState(null)
-            HorologiumTheme { HistoryScreen(d, hoje) { aberto = it } }
+            HorologiumTheme { HistoryScreen(d, hoje, exportar = {}) { aberto = it } }
         }
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("+1h00")).fetchSemanticsNodes().isNotEmpty() }
     }

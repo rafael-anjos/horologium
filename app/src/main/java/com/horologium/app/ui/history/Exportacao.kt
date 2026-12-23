@@ -101,9 +101,10 @@ internal fun escreverPdf(periodo: Periodo, hoje: LocalDate, d: Dados, saida: Out
     }
 }
 
-/** false se o arquivo não pôde ser gravado; o documento criado pela metade é apagado. Chamar fora da thread principal. */
+/** false se o arquivo não pôde ser gravado; o que ficou pela metade é apagado. Chamar fora da thread principal. */
 internal fun salvar(resolver: ContentResolver, uri: Uri, escrever: (OutputStream) -> Unit): Boolean {
-    val gravou = runCatching { resolver.openOutputStream(uri, "wt")!!.use(escrever) }.isSuccess
-    if (!gravou) runCatching { DocumentsContract.deleteDocument(resolver, uri) } // nem todo provedor deixa apagar
+    var abriu = false // sem abrir, pode ser um arquivo antigo ainda intacto que a pessoa escolheu sobrescrever
+    val gravou = runCatching { resolver.openOutputStream(uri, "wt")!!.also { abriu = true }.use(escrever) }.isSuccess
+    if (!gravou && abriu) runCatching { DocumentsContract.deleteDocument(resolver, uri) } // nem todo provedor deixa apagar
     return gravou
 }

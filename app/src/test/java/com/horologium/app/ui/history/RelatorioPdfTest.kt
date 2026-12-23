@@ -1,9 +1,15 @@
 package com.horologium.app.ui.history
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.domain.Abono
 import com.horologium.app.domain.ConfigApp
@@ -14,8 +20,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -57,5 +66,32 @@ class RelatorioPdfTest {
         val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
         assertFalse(salvar(resolver, Uri.parse("file:///pasta/que/nao/existe/relatorio.csv")) { it.write(1) })
         assertFalse(salvar(resolver, Uri.parse("content://provedor.inexistente/doc/1")) { throw IOException("disco cheio") })
+    }
+
+    /** Abriu ("wt" já esvaziou o arquivo) e falhou: apaga. Não abriu: pode ser um arquivo antigo intacto, fica. */
+    @Test fun salvar_soApagaODocumentoQueChegouAAbrir() {
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        val provedor = Robolectric.buildContentProvider(Documentos::class.java).create("documentos").get()
+        val uri = DocumentsContract.buildDocumentUri("documentos", "1")
+        provedor.abre = false
+        assertFalse(salvar(resolver, uri) { it.write(1) })
+        assertEquals(emptyList<String>(), provedor.chamadas)
+        provedor.abre = true
+        assertFalse(salvar(resolver, uri) { throw IOException("disco cheio") })
+        assertEquals(listOf("android:deleteDocument"), provedor.chamadas)
+    }
+
+    class Documentos : ContentProvider() {
+        var abre = true
+        val chamadas = mutableListOf<String>()
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+            if (abre) ParcelFileDescriptor.open(File.createTempFile("relatorio", null), ParcelFileDescriptor.MODE_READ_WRITE) else throw FileNotFoundException()
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle { chamadas += method; return Bundle() }
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor? = null
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
     }
 }
