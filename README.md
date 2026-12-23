@@ -1,8 +1,26 @@
 # Horologium
 
-App pessoal de controle de ponto, para Android e web. Você registra início, saída para almoço, retorno e fim, e o app calcula horas extras, faltas, saldo e violações (almoço longo/curto, extra acima do limite). É preciso entrar com uma conta. No Android os dados ficam no aparelho (funciona offline) e sincronizam com o Supabase; a versão web (https://horologium-prototipo.pages.dev) lê e grava direto no Supabase.
+Controle de ponto pessoal, para Android e web. Você registra início, almoço, retorno e fim, e o app calcula horas extras, faltas, saldo e violações (almoço longo ou curto, extra acima do limite).
 
-Design: `docs/design.md` · Protótipo aprovado: `docs/prototype.html` · Backlog e decisões: `docs/backlog.md`
+![Telas do Horologium com dados de exemplo: início, histórico e tema escuro](docs/telas.png)
+
+**No ar:** https://horologium-prototipo.pages.dev (precisa de conta)
+
+## O que faz
+- Um botão acompanha o dia: iniciar, intervalo, retorno, finalizar.
+- Escala por dia da semana, tolerância e limites configuráveis. Mudar a escala não altera dias já trabalhados.
+- Abono com motivo, correção de horário e lançamento retroativo.
+- Histórico por dia, mês, ano ou período.
+- Seis paletas, cada uma no claro e no escuro.
+- No Android os dados ficam no aparelho, funcionam sem internet e sincronizam com o Supabase. A web lê e grava direto no Supabase.
+
+## Decisões técnicas
+- **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
+- **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
+- **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
+- **247 testes:** 151 no Android, 62 na web e 34 no banco.
+
+Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
 ## Stack
 - Kotlin + Jetpack Compose (Material 3), minSdk 26, target/compileSdk 36
@@ -77,10 +95,9 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).
 - Limites de violação não têm liga/desliga na UI (todos ativos).
 - Sessão do Supabase guardada em SharedPreferences sem criptografia (backup do Android desativado).
-- Sem migrações Room ainda (versão 1): qualquer mudança de schema precisa de `Migration`, nunca destrutiva.
+- Toda mudança de schema do Room precisa de `Migration`, nunca destrutiva.
 
 ## Pendências
 - Roteiro manual ponta a ponta com o Supabase real: criar conta, confirmar e-mail, redefinir senha, isolamento entre duas contas, Android e web na mesma conta.
 - Testar em aparelho/emulador (a UI foi verificada por Robolectric e leitura de código).
-- Confirmar a licença das fontes Cabinet Grotesk e Clash Display (Fontshare) para distribuição.
 - Publicação na Play Store: build release assinado + R8 (ver `docs/deploy.md`).
