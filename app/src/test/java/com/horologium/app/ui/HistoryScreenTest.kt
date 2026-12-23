@@ -2,7 +2,10 @@ package com.horologium.app.ui
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
@@ -80,6 +83,15 @@ class HistoryScreenTest {
         rule.onNode(linhaZero).assertDoesNotExist()
         rule.onNodeWithText("Todos").performClick()
         rule.onNode(linhaZero).assertExists()
+    }
+
+    @Test
+    fun exportarDesabilitadoEmPeriodoSemDias() {
+        rule.onNodeWithText("Exportar PDF").assertIsEnabled()
+        rule.onNodeWithText("Exportar planilha").assertIsEnabled()
+        rule.onNodeWithContentDescription("Próximo").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("Exportar PDF").assertIsNotEnabled()
+        rule.onNodeWithText("Exportar planilha").assertIsNotEnabled()
     }
 
     @Test

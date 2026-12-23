@@ -2,7 +2,7 @@
 // D22: nada dinâmico entra por innerHTML. Tudo é montado por h()/textContent.
 import {
   montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
-  regraEm, regrasAGuardar,
+  regraEm, regrasAGuardar, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO,
 } from './calculo.js';
 import { criarCeu } from './ceu.js';
 
@@ -46,7 +46,6 @@ const icf = (n, c = '') => ic(n + '-f', 'f ' + c);
 /* ---------- formato ---------- */
 const MS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const MF = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-const DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo']; // ISO 1..7
 const fm = m => (m < 0 ? '−' : '') + Math.floor(Math.abs(m) / 60) + 'h' + String(Math.abs(m) % 60).padStart(2, '0');
 const sg = m => (m > 0 ? '+' : '') + fm(m);
 const hhmm = t => t.slice(11, 16);
@@ -65,10 +64,6 @@ const NOME_BATIDA = { INICIO: 'Início do expediente', SAIDA_ALMOCO: 'Saída par
 const ICONE_BATIDA = { INICIO: 'play', SAIDA_ALMOCO: 'food', RETORNO: 'ret', FIM: 'flag' };
 const NO_TL = { INICIO: 'Início', SAIDA_ALMOCO: 'Intervalo', RETORNO: 'Retorno', FIM: 'Fim' };
 const PILULA = { ZERO: 'trab', POSITIVO: 'extra', NEGATIVO: 'falta', SEM_LANCAMENTO: 'total', ABONO: 'abono', FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'futuro', ANTES_DO_USO: 'futuro' };
-const TEXTO_ESTADO = {
-  ZERO: 'dia trabalhado', POSITIVO: 'hora extra', NEGATIVO: 'hora falta', SEM_LANCAMENTO: 'sem lançamento', ABONO: 'abonado',
-  FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'ainda não aconteceu', ANTES_DO_USO: 'antes do início do uso',
-};
 const ROTULO_VIOLACAO = { ALMOCO_ACIMA: 'Almoço acima de', ALMOCO_ABAIXO: 'Almoço abaixo de', EXTRA_ACIMA: 'Extra por jornada acima de' };
 const textoViolacao = (t, lim) => ({ ALMOCO_ACIMA: 'almoço acima de ', ALMOCO_ABAIXO: 'almoço abaixo de ', EXTRA_ACIMA: 'extra acima de ' })[t] + fm(lim);
 const VIOLACOES = ['ALMOCO_ACIMA', 'ALMOCO_ABAIXO', 'EXTRA_ACIMA'];
@@ -548,6 +543,24 @@ $('#ov').addEventListener('click', e => { if (e.target.id === 'ov') fecharFolha(
 })();
 
 /* ---------- histórico ---------- */
+const dataBr = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${anoN(iso)}`;
+const textosResumo = rp => [pl(rp.diasTrabalhados, 'dia trabalhado', 'dias trabalhados'), `${sg(rp.saldoMin)} de saldo`, pl(rp.violacoes, 'violação', 'violações')];
+
+// D36: tudo é montado no aparelho; nada é enviado.
+function salvarCsv(per, nome) {
+  const url = URL.createObjectURL(new Blob([relatorioCsv(per, hoje, d)], { type: 'text/csv;charset=utf-8' }));
+  h('a', { href: url, download: nome + '.csv' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function imprimir(per, nome) {
+  const { linhas, resumo } = relatorio(per, hoje, d), alvo = $('#relatorio'), titulo = document.title;
+  const tr = (l, tag) => h('tr', {}, l.map(t => h(tag, {}, t)));
+  alvo.replaceChildren(h('h1', {}, 'Relatório de ponto'), h('p', {}, `${dataBr(per.inicio)} a ${dataBr(per.fim)}`), h('p', {}, textosResumo(resumo).join(' · ')),
+    h('table', {}, h('thead', {}, tr(linhas[0], 'th')), h('tbody', {}, linhas.slice(1).map(l => tr(l, 'td')))));
+  document.title = nome; // o navegador sugere o título como nome do PDF
+  addEventListener('afterprint', () => { document.title = titulo; alvo.replaceChildren(); }, { once: true });
+  print();
+}
 function renderHist() {
   ui.hd ??= hoje; ui.hm ??= hoje.slice(0, 7); ui.ha ??= anoN(hoje); ui.hi ??= hoje.slice(0, 8) + '01'; ui.hf ??= hoje;
   const [y, m] = ui.hm.split('-').map(Number);
@@ -561,6 +574,7 @@ function renderHist() {
   }));
   const setas = (txt, ant, prox) => h('div', { class: 'row sb' }, h('button', { class: 'ib', 'aria-label': 'Anterior', id: 'h-ant', on: { click: () => { ant(); renderHist(); $('#h-ant').focus(); } } }, ic('chl')),
     h('span', { 'aria-live': 'polite' }, txt), h('button', { class: 'ib', 'aria-label': 'Próximo', id: 'h-prox', on: { click: () => { prox(); renderHist(); $('#h-prox').focus(); } } }, ic('chr')));
+  const exportar = (rot, id, fazer) => h('button', { class: 'btn soft sm', id, disabled: !dias.length, on: { click: () => fazer({ inicio: a, fim: b }, `horologium-${a}-a-${b}`) } }, rot);
   const somaMes = n => { const t = y * 12 + (m - 1) + n; ui.hm = `${Math.floor(t / 12)}-${p2(t % 12 + 1)}`; };
   const ctl = { Dia: () => data('Data', 'hd'), Período: () => h('div', { class: 'row', style: 'align-items:flex-end' }, data('Data inicial', 'hi'), data('Data final', 'hf', ui.hi)),
     Ano: () => setas(String(ui.ha), () => ui.ha--, () => ui.ha++), Mês: () => setas(`${MF[m - 1][0].toUpperCase() + MF[m - 1].slice(1)} de ${y}`, () => somaMes(-1), () => somaMes(1)) }[ui.busca]();
@@ -581,8 +595,8 @@ function renderHist() {
   $('#s-hist').replaceChildren(h('h1', {}, 'Histórico'),
     h('div', { class: 'card col', style: 'gap:12px;padding:16px' }, h('span', { class: 'lbl muted' }, 'Consultar dias trabalhados'),
       seg('Tipo de busca', ['Dia', 'Mês', 'Ano', 'Período'], 'busca'), ctl,
-      h('div', { class: 'row', style: 'flex-wrap:wrap' }, chip(rp.diasTrabalhados === 1 ? '1 dia trabalhado' : `${rp.diasTrabalhados} dias trabalhados`),
-        chip(`${sg(rp.saldoMin)} de saldo`, cor(rp.saldoMin)), chip(rp.violacoes === 1 ? '1 violação' : `${rp.violacoes} violações`, rp.violacoes ? 'warn' : ''))),
+      h('div', { class: 'row', style: 'flex-wrap:wrap' }, textosResumo(rp).map((t, i) => chip(t, ['', cor(rp.saldoMin), rp.violacoes ? 'warn' : ''][i]))),
+      h('div', { class: 'acoes' }, exportar('Exportar PDF', 'h-pdf', imprimir), exportar('Exportar planilha', 'h-csv', salvarCsv))),
     h('div', { class: 'card' }, h('div', { class: 'row sb', style: 'padding-bottom:8px' }, h('h2', { class: 'lbl', style: 'font-weight:500' }, 'Resultados'), h('span', { class: 'cap' }, 'toque para abrir o dia')),
       seg('Filtrar resultados', ['Todos', 'Extras', 'Faltas'], 'flt'),
       lista.length ? h('div', { class: 'list' }, lista.map(linha)) : h('p', { class: 'cap' }, 'Nenhum dia neste filtro.')));
@@ -862,7 +876,7 @@ async function entrou(s) {
 function saiu() {
   fecharFolha();
   uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = null;
-  ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
+  ['#s-home', '#s-hist', '#s-perfil', '#relatorio'].forEach(s => $(s).replaceChildren());
   $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
   girar(false); tela('login');
 }

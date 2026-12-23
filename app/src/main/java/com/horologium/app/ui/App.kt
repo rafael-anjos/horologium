@@ -129,7 +129,7 @@ internal fun Telas(vm: HorologiumViewModel) {
                 AnimatedContent(aba, transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 40 }) togetherWith fadeOut(tween(90)) }, label = "aba") {
                     when (it) {
                         Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abertura, abrir)
-                        Aba.HISTORICO -> HistoryScreen(dados, hoje, abrir)
+                        Aba.HISTORICO -> HistoryScreen(dados, hoje, snack, abrir)
                         Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig)
                     }
                 }

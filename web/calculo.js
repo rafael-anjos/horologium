@@ -166,3 +166,39 @@ export function avisos(hoje, d) {
   // sort é estável, como o sortedWith do Kotlin: não lidos primeiro, depois data decrescente
   return lista.sort((a, b) => (a.lido - b.lido) || (a.dataJornada < b.dataJornada ? 1 : a.dataJornada > b.dataJornada ? -1 : 0))
 }
+
+export const DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'] // ISO 1..7
+export const TEXTO_ESTADO = {
+  ZERO: 'dia trabalhado', POSITIVO: 'hora extra', NEGATIVO: 'hora falta', SEM_LANCAMENTO: 'sem lançamento', ABONO: 'abonado',
+  FOLGA: 'folga', HOJE: 'hoje', FUTURO: 'ainda não aconteceu', ANTES_DO_USO: 'antes do início do uso',
+}
+
+const duracao = m => `${m < 0 ? '-' : ''}${Math.trunc(Math.abs(m) / 60)}:${String(Math.abs(m) % 60).padStart(2, '0')}`
+
+/** D36: linhas do relatório (cabeçalho, um dia por linha em ordem crescente, total) e o resumo do período. */
+export function relatorio(periodo, hoje, d) {
+  const dias = resumos({ inicio: periodo.inicio, fim: periodo.fim < hoje ? periodo.fim : hoje }, hoje, d).filter(r => r.estado !== 'ANTES_DO_USO')
+  const motivos = new Map(d.abonos.map(a => [a.data, a.motivo]))
+  const resumo = resumoPeriodo(dias)
+  const linhas = [
+    ['Data', 'Dia', 'Início', 'Saída almoço', 'Retorno', 'Fim', 'Trabalhado', 'Meta', 'Saldo', 'Situação', 'Motivo do abono'],
+    ...dias.map(r => [
+      `${r.data.slice(8, 10)}/${r.data.slice(5, 7)}/${r.data.slice(0, 4)}`, DIAS[diaSemana(r.data) - 1],
+      ...ORDEM.map(t => hora(r.batidas, t)?.slice(11, 16) ?? ''),
+      duracao(r.trabalhadoMin), duracao(r.metaMin), duracao(r.saldoMin),
+      r.semFinalizar ? 'sem finalizar' : TEXTO_ESTADO[r.estado], motivos.get(r.data) ?? '',
+    ]),
+    ['Total', '', '', '', '', '', duracao(dias.reduce((s, r) => s + r.trabalhadoMin, 0)), '', duracao(resumo.saldoMin), '', ''],
+  ]
+  return { linhas, resumo }
+}
+
+// Motivo é texto livre: o apóstrofo impede a planilha de executar como fórmula.
+const semFormula = t => /^[=+\-@\t\r]/.test(t) ? "'" + t : t
+const celula = t => /[";\r\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t
+
+/** CSV (D36): BOM, ';', CRLF e aspas do RFC 4180. */
+export function relatorioCsv(periodo, hoje, d) {
+  return '\uFEFF' + relatorio(periodo, hoje, d).linhas
+    .map(l => l.map((t, i) => celula(i === 10 ? semFormula(t) : t)).join(';') + '\r\n').join('')
+}

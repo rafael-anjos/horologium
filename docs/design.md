@@ -33,6 +33,8 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 - Jornada sem finalizar: no dia seguinte o app avisa. Enquanto isso, o dia conta só intervalos fechados.
 - O usuário pode alterar o horário de qualquer batida e lançar finalização retroativa. O dia é recalculado.
 - Toda batida alterada ou lançada retroativamente recebe a marca "editada".
+4.6 Relatório:
+- **D36. O Histórico exporta o período da tela em PDF ou planilha (CSV)**, sem depender do filtro Todos/Extras/Faltas. Uma linha por dia, do início até o fim ou hoje (o que vier primeiro), em ordem crescente, sem dias anteriores ao uso, mais a linha Total (trabalhado e saldo). CSV: UTF-8 com BOM, `;`, CRLF, aspas do RFC 4180; motivo que comece com `=`, `+`, `-`, `@`, tab ou CR ganha `'` na frente, para não executar como fórmula. PDF: A4, preto no branco, com período, resumo e cabeçalho em cada página (web: impressão do navegador; Android: `PdfDocument`). Arquivo `horologium-<inicio>-a-<fim>`. Gerado no aparelho; nada é enviado. Período sem dias: botões desabilitados.
 
 ## 5. Arquitetura
 5.2 SQLite é a fonte de verdade. Uma fila de sync envia alterações direto ao Supabase. Ao reinstalar, o app recupera a cópia da nuvem. Um único celular: sem resolução de conflitos.
@@ -71,6 +73,6 @@ Inbox: três tipos de aviso — violação, hora falta na última jornada encerr
 - Pílula → detalhe do dia; "ver todas" → avisos; card da semana → detalhe das horas.
 - Detalhe do dia: componente único (aberto por pílula, aviso ou histórico). Permite abono, corrigir batida e lançar batida. Toda alteração recebe "editada"; ordem impossível de batidas é rejeitada (ex.: retorno antes da saída).
 - Avisos: não lidos primeiro. Tocar leva ao dia e marca como lido.
-- Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe.
+- Histórico: consulta por dia, mês, ano ou período; cada dia abre o detalhe; exporta PDF e planilha (D36).
 - Perfil: escala, tolerância, violações, período dos cards, tema (claro/escuro) e paleta.
 6.3 Visual: claro = fundo cinza muito claro, cards brancos bem arredondados, sombra suave, botões como teclas na cor de destaque, tipografia em dois níveis (rótulo pequeno cinza, número grande). Verde, vermelho e azul só para status. Navegação em pílula flutuante com aba ativa em cápsula. Escuro com verde-limão (#E4FF4A) de destaque. Fonte Manrope, seis paletas (Lima, Marinho, Floresta, Oceano, Vinho, Cobalto) com claro e escuro e as animações: ver [visual.md](visual.md) (D26–D33).

@@ -400,4 +400,53 @@ class CalculoTest {
         val av = avisos(qua, dados(bs, config = config))
         assertEquals(listOf(ter), av.map { it.dataJornada })
     }
+
+    // relatório do mês (D36)
+
+    private val cabecalho = "\uFEFFData;Dia;Início;Saída almoço;Retorno;Fim;Trabalhado;Meta;Saldo;Situação;Motivo do abono"
+
+    @Test fun relatorioCsv_diasVariados_textoExato() {
+        val sex = LocalDate.of(2026, 11, 27)
+        val sabado = LocalDate.of(2026, 11, 28)
+        val hoje = LocalDate.of(2026, 11, 30)
+        val d = dados(
+            jornada(seg, "08:00", "12:00", "13:00", "17:00") +
+                inicioFim(ter, "08:00", "17:00") +
+                jornada(sex, "08:00", "12:00", "13:00") +
+                inicioFim(sabado, "08:00", "11:00") +
+                b(hoje, INICIO, "08:00"),
+            abonos = listOf(Abono(LocalDate.of(2026, 11, 26), "=1+1; \"atestado\"")),
+        )
+        // começa antes do uso e termina depois de hoje: as duas pontas ficam fora
+        assertEquals(
+            listOf(
+                cabecalho,
+                "23/11/2026;Segunda-feira;08:00;12:00;13:00;17:00;8:00;8:00;0:00;dia trabalhado;",
+                "24/11/2026;Terça-feira;08:00;;;17:00;9:00;8:00;1:00;hora extra;",
+                "25/11/2026;Quarta-feira;;;;;0:00;8:00;-8:00;sem lançamento;",
+                "26/11/2026;Quinta-feira;;;;;0:00;8:00;0:00;abonado;\"'=1+1; \"\"atestado\"\"\"",
+                "27/11/2026;Sexta-feira;08:00;12:00;13:00;;4:00;8:00;-4:00;sem finalizar;",
+                "28/11/2026;Sábado;08:00;;;11:00;3:00;4:00;-1:00;hora falta;",
+                "29/11/2026;Domingo;;;;;0:00;0:00;0:00;folga;",
+                "30/11/2026;Segunda-feira;08:00;;;;0:00;8:00;0:00;hoje;",
+                "Total;;;;;;24:00;;-12:00;;",
+                "",
+            ).joinToString("\r\n"),
+            relatorioCsv(Periodo(LocalDate.of(2026, 11, 20), LocalDate.of(2026, 12, 5)), hoje, d),
+        )
+    }
+
+    @Test fun relatorioCsv_motivo_formulaGanhaApostrofoEAspasRfc4180() {
+        fun csvDe(motivo: String) = relatorioCsv(Periodo(seg, seg), ter, dados(abonos = listOf(Abono(seg, motivo))))
+            .substringAfter(";abonado;").substringBefore("\r\nTotal;")
+        assertEquals(
+            listOf("'=a", "'+a", "'-a", "'@a", "'\ta", "\"'\ra\"", "a=b", "\"a\nb\"", "\"diz \"\"oi\"\"\"", "\"x;y\""),
+            listOf("=a", "+a", "-a", "@a", "\ta", "\ra", "a=b", "a\nb", "diz \"oi\"", "x;y").map(::csvDe),
+        )
+    }
+
+    @Test fun relatorioCsv_periodoSemDias_soCabecalhoETotal() {
+        val d = dados(jornada(ter, "08:00", "12:00", "13:00", "17:00"))
+        assertEquals("$cabecalho\r\nTotal;;;;;;0:00;;0:00;;\r\n", relatorioCsv(Periodo(dom, seg), qua, d))
+    }
 }

@@ -10,7 +10,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - Um botão acompanha o dia: iniciar, intervalo, retorno, finalizar.
 - Escala por dia da semana, tolerância e limites configuráveis. Mudar a escala não altera dias já trabalhados.
 - Abono com motivo, correção de horário e lançamento retroativo.
-- Histórico por dia, mês, ano ou período.
+- Histórico por dia, mês, ano ou período, com exportação em PDF e planilha (CSV).
 - Seis paletas, cada uma no claro e no escuro.
 - No Android os dados ficam no aparelho, funcionam sem internet e sincronizam com o Supabase. A web lê e grava direto no Supabase.
 

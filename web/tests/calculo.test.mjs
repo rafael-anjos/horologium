@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
   resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
-  regrasAGuardar,
+  regrasAGuardar, relatorioCsv,
 } from '../calculo.js'
 
 // 2026-11-22 domingo, 23 segunda ... 28 sábado
@@ -468,4 +468,45 @@ test('somarDias_eDiaSemana_viradaDeMesEAno', () => {
   assert.equal(diaSemana(seg), 1)
   assert.equal(diaSemana(dom), 7)
   assert.equal(diaSemana(sab), 6)
+})
+
+// relatório do mês (D36)
+
+const CABECALHO = '\uFEFFData;Dia;Início;Saída almoço;Retorno;Fim;Trabalhado;Meta;Saldo;Situação;Motivo do abono'
+
+test('relatorioCsv_diasVariados_textoExato', () => {
+  const sex = '2026-11-27', sabado = '2026-11-28', domingo = '2026-11-29', hoje = '2026-11-30'
+  const d = dados([
+    ...jornada(seg, '08:00', '12:00', '13:00', '17:00'),
+    ...inicioFim(ter, '08:00', '17:00'),
+    ...jornada(sex, '08:00', '12:00', '13:00'),
+    ...inicioFim(sabado, '08:00', '11:00'),
+    b(hoje, 'INICIO', '08:00'),
+  ], { abonos: [{ data: '2026-11-26', motivo: '=1+1; "atestado"' }] })
+  // começa antes do uso e termina depois de hoje: as duas pontas ficam fora
+  assert.equal(relatorioCsv({ inicio: '2026-11-20', fim: '2026-12-05' }, hoje, d), [
+    CABECALHO,
+    '23/11/2026;Segunda-feira;08:00;12:00;13:00;17:00;8:00;8:00;0:00;dia trabalhado;',
+    '24/11/2026;Terça-feira;08:00;;;17:00;9:00;8:00;1:00;hora extra;',
+    '25/11/2026;Quarta-feira;;;;;0:00;8:00;-8:00;sem lançamento;',
+    '26/11/2026;Quinta-feira;;;;;0:00;8:00;0:00;abonado;"\'=1+1; ""atestado"""',
+    '27/11/2026;Sexta-feira;08:00;12:00;13:00;;4:00;8:00;-4:00;sem finalizar;',
+    '28/11/2026;Sábado;08:00;;;11:00;3:00;4:00;-1:00;hora falta;',
+    '29/11/2026;Domingo;;;;;0:00;0:00;0:00;folga;',
+    '30/11/2026;Segunda-feira;08:00;;;;0:00;8:00;0:00;hoje;',
+    'Total;;;;;;24:00;;-12:00;;',
+    '',
+  ].join('\r\n'))
+})
+
+test('relatorioCsv_motivo_formulaGanhaApostrofoEAspasRfc4180', () => {
+  const csvDe = motivo => relatorioCsv({ inicio: seg, fim: seg }, ter, dados([], { abonos: [{ data: seg, motivo }] }))
+    .split(';abonado;')[1].split('\r\nTotal;')[0]
+  assert.deepEqual(['=a', '+a', '-a', '@a', '\ta', '\ra', 'a=b', 'a\nb', 'diz "oi"', 'x;y'].map(csvDe),
+    ["'=a", "'+a", "'-a", "'@a", "'\ta", '"\'\ra"', 'a=b', '"a\nb"', '"diz ""oi"""', '"x;y"'])
+})
+
+test('relatorioCsv_periodoSemDias_soCabecalhoETotal', () => {
+  const d = dados(jornada(ter, '08:00', '12:00', '13:00', '17:00'))
+  assert.equal(relatorioCsv({ inicio: dom, fim: seg }, qua, d), CABECALHO + '\r\nTotal;;;;;;0:00;;0:00;;\r\n')
 })

@@ -126,19 +126,6 @@ private val Mola = CubicBezierEasing(.34f, 1.7f, .5f, 1f)
 
 private val fd20 = Display.copy(fontSize = 20.sp, lineHeight = 22.sp)
 
-/** PL do protótipo: texto do estado no peek e no contentDescription da pílula. */
-private val EstadoDia.texto get() = when (this) {
-    EstadoDia.ZERO -> "dia trabalhado"
-    EstadoDia.POSITIVO -> "hora extra"
-    EstadoDia.NEGATIVO -> "hora falta"
-    EstadoDia.SEM_LANCAMENTO -> "sem lançamento"
-    EstadoDia.ABONO -> "abonado"
-    EstadoDia.FOLGA -> "folga"
-    EstadoDia.HOJE -> "hoje"
-    EstadoDia.FUTURO -> "ainda não aconteceu"
-    EstadoDia.ANTES_DO_USO -> "antes do início do uso"
-}
-
 /** Atualiza a cada [passoMs], alinhado à virada do minuto. */
 @Composable
 private fun rememberAgora(passoMs: Long) = produceState(LocalDateTime.now()) {

@@ -1,5 +1,8 @@
 package com.horologium.app.ui.history
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -45,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -53,13 +58,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.horologium.app.domain.Dados
 import com.horologium.app.domain.EstadoDia
 import com.horologium.app.domain.Periodo
 import com.horologium.app.domain.ResumoDia
 import com.horologium.app.domain.TipoBatida
+import com.horologium.app.domain.relatorioCsv
 import com.horologium.app.domain.resumoPeriodo
 import com.horologium.app.domain.resumos
+import com.horologium.app.ui.Botao
 import com.horologium.app.ui.BotaoIcone
 import com.horologium.app.ui.CardShape
 import com.horologium.app.ui.Chip
@@ -79,10 +88,14 @@ import com.horologium.app.ui.sheets.IcCal
 import com.horologium.app.ui.theme.Display
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.traco
+import java.io.OutputStream
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val IcChl = traco("chl", "M15 6l-6 6 6 6")
 
@@ -95,7 +108,7 @@ private const val DIA_MS = 86_400_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
+fun HistoryScreen(dados: Dados?, hoje: LocalDate, snack: SnackbarHostState = remember { SnackbarHostState() }, abrir: (Sheet) -> Unit) {
     val d = dados ?: return
     val c = Horologium.colors
     var busca by rememberSaveable { mutableStateOf(Busca.MES) }
@@ -121,6 +134,22 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
         when (filtro) { Filtro.TODOS -> dias; Filtro.EXTRAS -> dias.filter { it.saldoMin > 0 }; Filtro.FALTAS -> dias.filter { it.saldoMin < 0 } }
     }
 
+    // D36: o usuário escolhe onde gravar (sem permissão) e nada sai do aparelho.
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val escopo = LocalLifecycleOwner.current.lifecycleScope // trocar de aba não perde o aviso de falha
+    fun avisarFalha() { escopo.launch { snack.showSnackbar("Não foi possível salvar o arquivo.") } }
+    fun gravar(uri: Uri?, escrever: (OutputStream) -> Unit) {
+        if (uri == null) return // cancelou o seletor
+        escopo.launch { if (!withContext(Dispatchers.IO) { salvar(resolver, uri, escrever) }) avisarFalha() }
+    }
+    val periodo = Periodo(a, b)
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        gravar(uri) { it.write(relatorioCsv(periodo, hoje, d).toByteArray()) }
+    }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        gravar(uri) { escreverPdf(periodo, hoje, d, it) }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 13.dp, vertical = 24.dp)) {
         item(contentType = "titulo") {
             Text("Histórico", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
@@ -141,9 +170,18 @@ fun HistoryScreen(dados: Dados?, hoje: LocalDate, abrir: (Sheet) -> Unit) {
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(if (resumo.diasTrabalhados == 1) "1 dia trabalhado" else "${resumo.diasTrabalhados} dias trabalhados", c.muted)
-                    Chip("${sg(resumo.saldoMin)} de saldo", if (resumo.saldoMin > 0) c.okT else if (resumo.saldoMin < 0) c.badT else c.muted)
-                    Chip(if (resumo.violacoes == 1) "1 violação" else "${resumo.violacoes} violações", if (resumo.violacoes > 0) c.warnT else c.muted)
+                    val (trabalhados, saldo, violacoes) = textosResumo(resumo)
+                    Chip(trabalhados, c.muted)
+                    Chip(saldo, if (resumo.saldoMin > 0) c.okT else if (resumo.saldoMin < 0) c.badT else c.muted)
+                    Chip(violacoes, if (resumo.violacoes > 0) c.warnT else c.muted)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Aparelho sem app de arquivos lança exceção no launch.
+                    fun exportar(extensao: String, abrirSeletor: (String) -> Unit) {
+                        runCatching { abrirSeletor("horologium-$a-a-$b.$extensao") }.onFailure { avisarFalha() }
+                    }
+                    Botao("Exportar PDF", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("pdf", pdf::launch) }
+                    Botao("Exportar planilha", null, Modifier.weight(1f), suave = true, habilitado = dias.isNotEmpty()) { exportar("csv", csv::launch) }
                 }
             }
             Spacer(Modifier.height(16.dp))
