@@ -13,6 +13,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - Feriados: os nacionais num toque, mais os que você cadastrar. Contam como folga.
 - Abono com motivo, correção de horário e lançamento retroativo.
 - Histórico por dia, mês, ano ou período, com exportação em PDF e planilha (CSV).
+- No Android, lembretes opcionais: hora de iniciar, de voltar do intervalo e meta do dia completa.
 - Seis paletas, cada uma no claro e no escuro.
 - No Android os dados ficam no aparelho, funcionam sem internet e sincronizam com o Supabase. A web lê e grava direto no Supabase.
 
@@ -20,7 +21,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **338 testes:** 211 no Android, 89 na web e 38 no banco.
+- **378 testes:** 251 no Android, 89 na web e 38 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -35,9 +36,10 @@ Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](
 ## Estrutura
 ```
 app/src/main/java/com/horologium/app/
-  domain/    motor de cálculo puro (Modelos.kt, Calculo.kt)
+  domain/    motor de cálculo puro (Modelos.kt, Calculo.kt, Lembretes.kt)
   data/      Room: entidades, DAO, AppDatabase (seed dos padrões), HorologiumRepository
   sync/      fila → Supabase (Sync.kt, Nuvem.kt, SyncWorker.kt)
+  lembretes/ alarme e notificação dos lembretes (Lembretes.kt)
   ui/        App.kt, HorologiumViewModel.kt, Componentes.kt, Formato.kt
     theme/ home/ history/ profile/ sheets/ login/
 app/src/test/  testes unitários e de UI (Robolectric)
@@ -95,6 +97,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.
 - Girar a tela durante o login cancela e desloga (sem perda de dados); basta entrar de novo.
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).
+- Lembretes só no Android e por aparelho: não vão para a nuvem, e o sistema pode atrasá-los alguns minutos. Depois de "Forçar parada", só voltam ao abrir o app.
 - Jornada que passa da meia-noite vai até 16 horas: depois disso o app passa para o dia novo, e lançar ou corrigir além desse limite é recusado.
 - Limites de violação não têm liga/desliga na UI (todos ativos).
 - Sessão do Supabase guardada em SharedPreferences sem criptografia (backup do Android desativado).

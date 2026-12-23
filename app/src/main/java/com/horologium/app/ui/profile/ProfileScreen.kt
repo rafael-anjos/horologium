@@ -99,7 +99,7 @@ private val ROTULO_VIOLACAO = mapOf(
     TipoViolacao.EXTRA_ACIMA to "Extra por jornada acima de",
 )
 
-private val IcRelogio = traco("relogio", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2")
+internal val IcRelogio = traco("relogio", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2")
 private val IcTema = traco("tema", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 3v18M12 7.5h7.6M12 12h9M12 16.5h7.6")
 private val NOME_PALETA = mapOf(Paleta.LIMA to "Lima", Paleta.MARINHO to "Marinho", Paleta.FLORESTA to "Floresta",
     Paleta.OCEANO to "Oceano", Paleta.VINHO to "Vinho", Paleta.COBALTO to "Cobalto")
@@ -172,6 +172,8 @@ fun ProfileScreen(
                 }
             }
         }
+
+        LembretesCard()
 
         Card(IcHist, "Período dos cards", "Define os dados da tela inicial") {
             Segmentado("Período dos cards", listOf(PeriodoModo.ULTIMOS_30 to "Últimos 30 dias", PeriodoModo.CUSTOM to "Personalizado"), cfg.periodoModo) {
@@ -247,7 +249,7 @@ private fun Feriados(d: Dados, hoje: LocalDate, salvar: (Feriado) -> Unit, adici
 }
 
 @Composable
-private fun Card(icone: ImageVector, titulo: String, sub: String, conteudo: @Composable ColumnScope.() -> Unit) {
+internal fun Card(icone: ImageVector, titulo: String, sub: String, conteudo: @Composable ColumnScope.() -> Unit) {
     val c = Horologium.colors
     Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TituloCard(icone, titulo, sub)
@@ -285,7 +287,7 @@ private fun OpcaoPaleta(p: Paleta, sel: Boolean, modifier: Modifier, onClick: ()
 }
 
 @Composable
-private fun Linha(conteudo: @Composable RowScope.() -> Unit) = Row(
+internal fun Linha(conteudo: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 52.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -294,7 +296,7 @@ private fun Linha(conteudo: @Composable RowScope.() -> Unit) = Row(
 
 /** `.step`: ±[passo] dentro de [faixa]; o valor é anunciado ao mudar. [nome] distingue os botões no TalkBack ("Aumentar Segunda"). */
 @Composable
-private fun Passo(nome: String, texto: String, valor: Int, faixa: IntRange, passo: Int, onValor: (Int) -> Unit) {
+internal fun Passo(nome: String, texto: String, valor: Int, faixa: IntRange, passo: Int, onValor: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         BotaoIcone(IcMinus, "Diminuir $nome", valor > faixa.first) { onValor((valor - passo).coerceIn(faixa)) }
         // O valor novo entra pelo lado do botão usado: subindo no +, descendo no −.

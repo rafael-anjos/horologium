@@ -217,7 +217,7 @@ fun DiaSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HorarioDialog(
+internal fun HorarioDialog(
     titulo: String, inicial: LocalTime, tipos: List<TipoBatida>, noDiaSeguinte: (TipoBatida?, LocalTime) -> Boolean, fechar: () -> Unit, confirmar: (TipoBatida?, LocalTime) -> Unit,
 ) {
     val estado = rememberTimePickerState(inicial.hour, inicial.minute, is24Hour = true)
