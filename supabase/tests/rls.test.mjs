@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
-const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql', '0005_escala_anterior_tolerancia.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const migration = ['0001_init.sql', '0003_paleta.sql', '0004_paletas_novas.sql', '0005_escala_anterior_tolerancia.sql', '0007_batida_unica.sql'].map(f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 // shortcut: stub mínimo do Supabase (auth.uid via GUC, roles, default privileges do schema public); validar no Supabase real antes de produção.
 const stubSupabase = `
@@ -104,4 +104,22 @@ test('CHECKs rejeitam valores fora do contrato', async () => {
 
 test('authenticated não faz TRUNCATE (ignoraria RLS)', async () => {
   await assert.rejects(como('authenticated', B, 'truncate batida'), /permission denied/);
+});
+
+test('0007: tira cópias exatas, impede repetida e recusa apagar horários diferentes', async () => {
+  const ler = f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8');
+  const novo = async (...linhas) => {
+    const x = new PGlite();
+    await x.exec(stubSupabase); await x.exec(ler('0001_init.sql'));
+    for (const [tipo, hora] of linhas) await x.query('insert into batida (id, user_id, data_jornada, tipo, horario) values (gen_random_uuid(), $1, $2, $3, $4)', [A, '2026-11-02', tipo, `2026-11-02 ${hora}`]);
+    return x;
+  };
+  const conta = async x => (await x.query('select count(*)::int n from batida')).rows[0].n;
+  const x = await novo(['INICIO', '08:00'], ['SAIDA_ALMOCO', '13:02'], ['SAIDA_ALMOCO', '13:02'], ['SAIDA_ALMOCO', '13:02'], ['RETORNO', '14:03']);
+  await x.exec(ler('0007_batida_unica.sql'));
+  assert.equal(await conta(x), 3);
+  await assert.rejects(x.query("insert into batida (id, user_id, data_jornada, tipo, horario) values (gen_random_uuid(), $1, '2026-11-02', 'RETORNO', '2026-11-02 14:05')", [A]), { code: '23505' });
+  const y = await novo(['INICIO', '08:00'], ['INICIO', '08:05']);
+  await assert.rejects(y.transaction(t => t.exec(ler('0007_batida_unica.sql'))));
+  assert.equal(await conta(y), 2);
 });

@@ -23,6 +23,9 @@ interface Remoto {
     suspend fun select(tabela: String, userId: String, ordem: List<String>, de: Long, ate: Long): List<JsonObject>
 }
 
+/** A nuvem já tem essa batida, gravada por outra tentativa ou aparelho (0007). */
+class BatidaRepetida : Exception()
+
 private const val PAGINA = 1000 // max-rows padrão do PostgREST no Supabase (corta sem avisar)
 
 // Ordem estável (colunas da PK) para a paginação não pular nem repetir linhas.
@@ -71,6 +74,8 @@ suspend fun processarFila(dao: HorologiumDao, remoto: Remoto, userId: String): B
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: BatidaRepetida) {
+                // Vale a da nuvem: sai da fila, e o próximo puxar troca a local por ela.
             } catch (e: Exception) {
                 return false
             }

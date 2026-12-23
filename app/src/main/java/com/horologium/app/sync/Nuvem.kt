@@ -8,6 +8,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -25,7 +26,11 @@ class Nuvem(url: String, anonKey: String, private val db: AppDatabase, private v
     private val auth = client.auth
 
     override suspend fun upsert(tabela: String, linha: JsonObject, onConflict: String) {
-        client.from(tabela).upsert(linha) { this.onConflict = onConflict }
+        try {
+            client.from(tabela).upsert(linha) { this.onConflict = onConflict }
+        } catch (e: PostgrestRestException) {
+            throw if (tabela == "batida" && e.code == "23505") BatidaRepetida() else e
+        }
     }
 
     override suspend fun delete(tabela: String, filtros: Map<String, String>) {
