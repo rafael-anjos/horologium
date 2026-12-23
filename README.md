@@ -20,7 +20,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **325 testes:** 203 no Android, 84 na web e 38 no banco.
+- **334 testes:** 209 no Android, 87 na web e 38 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -95,6 +95,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.
 - Girar a tela durante o login cancela e desloga (sem perda de dados); basta entrar de novo.
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).
+- Jornada que passa da meia-noite vai até 16 horas: depois disso o app passa para o dia novo, e lançar ou corrigir além desse limite é recusado.
 - Limites de violação não têm liga/desliga na UI (todos ativos).
 - Sessão do Supabase guardada em SharedPreferences sem criptografia (backup do Android desativado).
 - Toda mudança de schema do Room precisa de `Migration`, nunca destrutiva.

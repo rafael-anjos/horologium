@@ -22,6 +22,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
 import com.horologium.app.domain.Abono
+import com.horologium.app.domain.ERRO_LIMITE
+import com.horologium.app.domain.ERRO_ORDEM
+import com.horologium.app.domain.ERRO_VIZINHA
 import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.TipoBatida.FIM
 import com.horologium.app.domain.TipoBatida.INICIO
@@ -77,10 +80,12 @@ class DiaSheetTest {
         abrir()
         val antes = batidas()
         rule.onNodeWithContentDescription("Corrigir Fim do expediente, 17:00").toque()
+        rule.onNodeWithText("(dia seguinte)").assertDoesNotExist()
         rule.onNodeWithContentDescription("7 hours").toque() // mostrador do TimePicker (locale fixo em en-US no @Config): 07:00, antes do INICIO 08:00
+        rule.onNodeWithText("(dia seguinte)").assertExists() // D38: avisa antes de salvar
         rule.onNodeWithText("Salvar").toque()
 
-        rule.onNodeWithText(ERRO_ORDEM).assertExists()
+        rule.onNodeWithText(ERRO_LIMITE).assertExists()
         rule.waitForIdle()
         assertEquals(antes, batidas())
     }
@@ -90,7 +95,7 @@ class DiaSheetTest {
         val bs = batidas()
         var chamou = false
         val depois = dia.plusDays(2).atStartOfDay()
-        assertEquals(ERRO_ORDEM, corrigir(bs, bs[1], LocalTime.of(7, 0), depois) { _, _ -> chamou = true })
+        assertEquals(ERRO_LIMITE, corrigir(bs, bs[1], LocalTime.of(7, 0), depois) { _, _ -> chamou = true })
         assertEquals(ERRO_ORDEM, lancar(bs, dia, INICIO, LocalTime.of(9, 0), depois) { _, _, _ -> chamou = true })
         assertEquals(false, chamou)
         assertNull(corrigir(bs, bs[1], LocalTime.of(18, 0), depois) { _, _ -> chamou = true })
@@ -118,7 +123,9 @@ class DiaSheetTest {
         assertEquals(ERRO_FUTURO, lancar(listOf(inicio), dia, FIM, LocalTime.of(7, 1), madrugada) { _, _, h -> gravados += h })
         val fim = com.horologium.app.domain.Batida("f", dia, FIM, dia.plusDays(1).atTime(6, 0))
         assertNull(corrigir(listOf(inicio, fim), fim, LocalTime.of(23, 0), madrugada) { _, h -> gravados += h })
-        assertEquals(ERRO_ORDEM, corrigir(listOf(inicio, fim), inicio, LocalTime.of(7, 0), madrugada) { _, h -> gravados += h })
+        assertEquals(ERRO_LIMITE, corrigir(listOf(inicio, fim), inicio, LocalTime.of(7, 0), madrugada) { _, h -> gravados += h })
+        val outroDia = com.horologium.app.domain.Batida("o", dia.plusDays(1), INICIO, dia.plusDays(1).atTime(5, 0))
+        assertEquals(ERRO_VIZINHA, lancar(listOf(inicio, outroDia), dia, FIM, LocalTime.of(6, 0), madrugada) { _, _, h -> gravados += h })
         assertEquals(listOf(dia.plusDays(1).atTime(6, 0), dia.atTime(23, 0)), gravados)
     }
 
@@ -170,10 +177,10 @@ class DiaSheetTest {
         rule.onNodeWithText("Corrigir Fim do expediente").assertExists()
         rule.onNodeWithContentDescription("7 hours").toque()
         rule.onNodeWithText("Salvar").toque()
-        rule.onNodeWithText(ERRO_ORDEM).assertExists()
+        rule.onNodeWithText(ERRO_LIMITE).assertExists()
 
         rule.onNodeWithText("Abono").toque()
-        rule.onNodeWithText(ERRO_ORDEM).assertDoesNotExist()
+        rule.onNodeWithText(ERRO_LIMITE).assertDoesNotExist()
         rule.onNodeWithText("Motivo do abono").assertExists()
         rule.onNodeWithContentDescription("Corrigir Início do expediente, 08:00").toque()
         rule.onNodeWithText("Motivo do abono").assertDoesNotExist()

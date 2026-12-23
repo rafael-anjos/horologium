@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -36,8 +38,21 @@ class HorologiumViewModel(private val repo: HorologiumRepository) : ViewModel() 
         viewModelScope.launch { if (!withContext(Dispatchers.IO) { gravar() }) _mensagem.emit("Não foi possível salvar o arquivo.") }
     }
 
-    /** [aoBater] recebe a batida gravada (para o "Desfazer" via [excluirBatida]). */
-    fun baterPonto(tipo: TipoBatida, aoBater: (Batida) -> Unit = {}) = rodar { aoBater(repo.baterPonto(tipo)) }
+    private var batendo = false
+
+    /** [aoBater] recebe a batida gravada (para o "Desfazer" via [excluirBatida]). Toque durante a gravação é ignorado, como `gravando` na web. */
+    fun baterPonto(tipo: TipoBatida, aoBater: (Batida) -> Unit = {}) {
+        if (batendo) return
+        batendo = true
+        rodar {
+            try {
+                val b = repo.baterPonto(tipo)
+                // Até a tela trocar o botão, outro toque ainda seria repetido. O limite evita travar o ponto se a batida sumir antes (Sair).
+                withTimeoutOrNull(2_000) { dados.first { d -> d?.batidas.orEmpty().any { it.id == b.id } } }
+                aoBater(b)
+            } finally { batendo = false }
+        }
+    }
     fun lancarBatida(data: LocalDate, tipo: TipoBatida, horario: LocalDateTime) = rodar { repo.lancarBatida(data, tipo, horario) }
     fun corrigirBatida(id: String, horario: LocalDateTime) = rodar { repo.corrigirBatida(id, horario) }
     fun excluirBatida(id: String) = rodar { repo.excluirBatida(id) }

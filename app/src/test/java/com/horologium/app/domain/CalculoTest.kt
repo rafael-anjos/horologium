@@ -3,6 +3,7 @@ package com.horologium.app.domain
 import com.horologium.app.domain.TipoBatida.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -563,26 +564,53 @@ class CalculoTest {
         fun corrigida(hhmm: String) = f.copy(horario = na(seg, FIM, hhmm, listOf(i)))
         assertEquals(ter.atTime(1, 0), corrigida("01:00").horario)
         assertEquals(seg.atTime(23, 30), corrigida("23:30").horario)
-        assertTrue(jornadaValida(listOf(i, corrigida("01:00"))))
+        assertNull(erroAoLancar(corrigida("01:00"), listOf(i, f)))
     }
 
-    @Test fun jornadaValida_ate16hInclusive_erroDeDigitacaoRecusado_sequenciaValidaNaoMuda() {
-        fun com(inicio: String, fim: String): List<Batida> {
-            val i = b(seg, INICIO, inicio)
-            return listOf(i, b(seg, FIM, fim).copy(horario = na(seg, FIM, fim, listOf(i))))
-        }
-        assertTrue(jornadaValida(com("14:00", "06:00")))
-        assertFalse(jornadaValida(com("14:00", "06:01")))
-        assertFalse(jornadaValida(com("08:00", "07:00")))
-        assertFalse(jornadaValida(com("08:00", "08:00")))
-        assertTrue(sequenciaValida(com("08:00", "07:00"))) // dado já gravado continua válido
+    /** Lança em [dia] a hora digitada, sobre as batidas já gravadas. */
+    private fun lancar(dia: LocalDate, tipo: TipoBatida, hhmm: String, bs: List<Batida>) =
+        erroAoLancar(b(dia, tipo, hhmm).copy(horario = na(dia, tipo, hhmm, bs.filter { it.dataJornada == dia })), bs)
+
+    @Test fun erroAoLancar_cruzandoAMeiaNoiteAte16hInclusive_sequenciaValidaNaoMuda() {
+        fun fim(inicio: String, hhmm: String) = lancar(seg, FIM, hhmm, listOf(b(seg, INICIO, inicio)))
+        assertNull(fim("14:00", "06:00"))
+        assertEquals(ERRO_LIMITE, fim("14:00", "06:01"))
+        assertEquals(ERRO_LIMITE, fim("08:00", "07:00")) // erro de digitação
+        assertEquals(ERRO_LIMITE, fim("08:00", "08:00"))
+        assertTrue(sequenciaValida(listOf(b(seg, INICIO, "08:00"), noite(seg, FIM, "07:00")))) // dado já gravado continua válido
+    }
+
+    @Test fun erroAoLancar_jornadaNaMesmaDataNaoTemLimiteDeHoras() {
+        val i = b(seg, INICIO, "05:00")
+        val f = b(seg, FIM, "22:00")
+        assertNull(lancar(seg, FIM, "22:00", listOf(i)))
+        assertNull(erroAoLancar(f.copy(horario = seg.atTime(23, 59)), listOf(i, f)))
+        assertNull(erroAoLancar(i.copy(horario = seg.atStartOfDay()), listOf(i, f)))
+    }
+
+    @Test fun erroAoLancar_naoEntraNaJornadaDoDiaSeguinte() {
+        val bs = listOf(b(seg, INICIO, "17:00")) + inicioFim(ter, "08:00", "16:00")
+        assertEquals(ERRO_VIZINHA, lancar(seg, FIM, "08:30", bs))
+        assertNull(lancar(seg, FIM, "08:00", bs)) // horários iguais são aceitos
+        assertNull(lancar(seg, FIM, "08:30", bs.take(1)))
+        assertEquals(ERRO_LIMITE, lancar(seg, FIM, "09:30", bs))
+    }
+
+    @Test fun erroAoLancar_inicioNaoEntraNaJornadaDoDiaAnterior() {
+        val ontem = listOf(b(seg, INICIO, "18:00"), noite(seg, FIM, "02:00"))
+        val (i, f) = inicioFim(ter, "08:00", "16:00")
+        assertEquals(ERRO_VIZINHA, lancar(ter, INICIO, "01:59", ontem))
+        assertNull(lancar(ter, INICIO, "02:00", ontem))
+        assertEquals(ERRO_VIZINHA, erroAoLancar(i.copy(horario = ter.atTime(1, 0)), ontem + i + f))
+        // já gravadas uma sobre a outra: dá para corrigir o fim de hoje sem mexer em ontem
+        val cedo = b(ter, INICIO, "01:00")
+        assertNull(erroAoLancar(f.copy(horario = ter.atTime(15, 0)), ontem + cedo + f))
     }
 
     @Test fun corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada() {
         val resto = listOf(noite(seg, SAIDA_ALMOCO, "02:00"), noite(seg, RETORNO, "03:00"), noite(seg, FIM, "06:00"))
-        fun comInicio(hhmm: String, outras: List<Batida>) = jornadaValida(outras + b(seg, INICIO, "00:00").copy(horario = na(seg, INICIO, hhmm, outras)))
-        assertEquals(listOf(true, true, true, false, false), listOf("21:00", "23:30", "14:00", "13:59", "01:00").map { comInicio(it, resto) })
-        assertFalse(comInicio("22:00", jornada(seg, "08:00", "12:00", "13:00", "17:00").drop(1)))
+        assertEquals(listOf(null, null, null, ERRO_LIMITE, ERRO_LIMITE), listOf("21:00", "23:30", "14:00", "13:59", "01:00").map { lancar(seg, INICIO, it, resto) })
+        assertEquals(ERRO_ORDEM, lancar(seg, INICIO, "22:00", jornada(seg, "08:00", "12:00", "13:00", "17:00").drop(1)))
     }
 
     @Test fun relatorioCsv_batidaNoDiaSeguinteMarcaMaisUm() {

@@ -165,7 +165,7 @@ Decisão do Rafael, final: (1) o Android só entra com conta; (2) https://horolo
   - O horário de uma batida nova vem do relógio local do navegador, montado com `getFullYear/getMonth/...` e truncado no segundo, como o repositório faz. NUNCA usar `toISOString()`, que devolve UTC e desloca 3 h.
   - A aritmética usa `Date.UTC`, para não depender do fuso nem de horário de verão.
   - Minutos = `Math.trunc(Δms / 60000)`, igual a `ChronoUnit.MINUTES.between`.
-  - `dataJornada` da batida pelo botão = hoje local (D11).
+  - `dataJornada` da batida pelo botão = a jornada em andamento (D38, design.md §4.5).
 - **D22** Segurança da web:
   - A URL e a chave anon/publishable ficam no `app.js`, porque são públicas por definição. Antes do commit, confirmar que é a publishable (`sb_publishable_…`) ou um JWT com `"role":"anon"`.
   - `git grep -i service_role` continua vazio.

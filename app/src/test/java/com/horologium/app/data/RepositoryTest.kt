@@ -62,7 +62,7 @@ class RepositoryTest {
         val e = assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking { repo.lancarBatida(dia, RETORNO, h(11)) } // retorno antes da saída
         }
-        assertEquals("Ordem de batidas inválida para este dia", e.message)
+        assertEquals(ERRO_ORDEM, e.message)
         assertEquals(listOf(INICIO, SAIDA_ALMOCO), repo.dados.first().batidas.map { it.tipo })
         assertEquals(2, fila().size)
     }
@@ -212,11 +212,25 @@ class RepositoryTest {
 
     @Test fun limiteDe16hSoAoLancarOuCorrigir() = runTest {
         val i = repo.baterPonto(INICIO, h(5))
-        val f = repo.baterPonto(FIM, h(22)) // 17 h pelo botão, no mesmo dia: nunca recusar uma batida real
-        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.corrigirBatida(f.id, h(23)) } }
-        repo.corrigirBatida(i.id, h(6))
-        repo.corrigirBatida(f.id, h(21))
-        assertEquals(listOf(h(6), h(21)), repo.dados.first().batidas.map { it.horario })
+        val f = repo.baterPonto(FIM, h(22))
+        repo.corrigirBatida(f.id, h(23)) // na mesma data não há limite
+        val e = assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { repo.corrigirBatida(f.id, dia.plusDays(1).atTime(0, 0)) } }
+        assertEquals(ERRO_LIMITE, e.message)
+        repo.corrigirBatida(i.id, h(8))
+        repo.corrigirBatida(f.id, dia.plusDays(1).atTime(0, 0))
+        assertEquals(listOf(h(8), dia.plusDays(1).atTime(0, 0)), repo.dados.first().batidas.map { it.horario })
+    }
+
+    @Test fun jornadasNaoSeSobrepoemAoLancarOuCorrigir() = runTest {
+        val dia2 = dia.plusDays(1)
+        repo.baterPonto(INICIO, h(17))
+        val i2 = repo.baterPonto(INICIO, dia2.atTime(8, 0))
+        fun recusa(acao: suspend () -> Unit) =
+            assertEquals(ERRO_VIZINHA, assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { acao() } }.message)
+        recusa { repo.lancarBatida(dia, FIM, dia2.atTime(8, 30)) }
+        repo.lancarBatida(dia, FIM, dia2.atTime(8, 0)) // iguais são aceitos
+        recusa { repo.corrigirBatida(i2.id, dia2.atTime(7, 59)) }
+        assertEquals(3, repo.dados.first().batidas.size)
     }
 
     /** D34 na madrugada: a jornada de ontem em andamento ainda não é dia realizado. */

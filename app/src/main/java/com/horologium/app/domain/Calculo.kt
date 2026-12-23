@@ -59,10 +59,21 @@ fun horarioNaJornada(data: LocalDate, tipo: TipoBatida, hora: LocalTime, outras:
     return if (h > anterior) h else h.plusDays(1)
 }
 
-/** D38: regra de lançar e corrigir: além da ordem, no máximo 16 h da primeira à última batida. O que já está gravado segue só [sequenciaValida]. */
-fun jornadaValida(batidas: List<Batida>): Boolean {
-    val ord = batidas.sortedBy { it.horario }
-    return sequenciaValida(batidas) && Duration.between(ord.first().horario, ord.last().horario) <= LIMITE_JORNADA
+const val ERRO_ORDEM = "Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes."
+const val ERRO_LIMITE = "Com esse horário, a jornada vai até o dia seguinte e passa de 16 horas. Confira o horário."
+const val ERRO_VIZINHA = "Esse horário entra na jornada do outro dia. Confira os horários dos dois dias."
+
+/** D38: por que recusar a batida [b] ao lançar ou corrigir, ou null. [batidas]: as do dia dela e dos vizinhos. O que já está gravado segue só [sequenciaValida]. */
+fun erroAoLancar(b: Batida, batidas: List<Batida>): String? {
+    val jornada = (batidas.filter { it.dataJornada == b.dataJornada && it.id != b.id } + b).sortedBy { it.horario }
+    val ultima = jornada.last()
+    fun horarios(dias: Long) = batidas.filter { it.dataJornada == b.dataJornada.plusDays(dias) }.map { it.horario }
+    return when {
+        !sequenciaValida(jornada) -> ERRO_ORDEM
+        ultima.diaSeguinte && Duration.between(jornada.first().horario, ultima.horario) > LIMITE_JORNADA -> ERRO_LIMITE
+        horarios(1).any { it < ultima.horario } || b.tipo == INICIO && horarios(-1).any { it > b.horario } -> ERRO_VIZINHA
+        else -> null
+    }
 }
 
 val Batida.diaSeguinte get() = horario.toLocalDate() > dataJornada

@@ -29,6 +29,7 @@ import com.horologium.app.ui.fm
 import com.horologium.app.ui.mes
 import com.horologium.app.ui.sg
 import com.horologium.app.ui.theme.Horologium
+import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalDateTime
 import com.horologium.app.ui.Chip
@@ -40,7 +41,7 @@ internal fun intervaloSemana(a: LocalDate, b: LocalDate) =
 
 /** weekOv() do protótipo: semana de domingo a sábado de [hoje]. */
 @Composable
-fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
+fun SemanaSheet(dados: Dados, hoje: LocalDate, relogio: Flow<LocalDateTime> = agoraPorMinuto, fechar: () -> Unit) {
     val c = Horologium.colors
     val semana = remember(dados, hoje) {
         val dom = hoje.minusDays((hoje.dayOfWeek.value % 7).toLong())
@@ -49,7 +50,7 @@ fun SemanaSheet(dados: Dados, hoje: LocalDate, fechar: () -> Unit) {
     val horas = semana.sumOf { it.trabalhadoMin }
     val saldo = semana.sumOf { it.saldoMin }
     // Tick de minuto como na Home: a linha de hoje sem FIM mostra o trabalhado ao vivo.
-    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now())
+    val agora by relogio.collectAsStateWithLifecycle(LocalDateTime.now())
 
     Folha(fechar) {
         Cabecalho("Esta semana", intervaloSemana(semana.first().data, semana.last().data), fechar)

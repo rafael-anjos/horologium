@@ -124,13 +124,15 @@ class HorologiumRepository(private val db: AppDatabase) {
     // Valida as batidas do dia como ficariam após a mudança (sem `semId`, mais `com`).
     private suspend fun validarDia(data: LocalDate, semId: String, com: Batida? = null) {
         val dia = dao.batidasDoDia(data).map { it.toDomain() }.filter { it.id != semId } + listOfNotNull(com)
-        require(if (com?.editada == true) jornadaValida(dia) else sequenciaValida(dia)) { "Ordem de batidas inválida para este dia" }
+        require(sequenciaValida(dia)) { "Ordem de batidas inválida para este dia" }
     }
 
     // Segundos inteiros: o Postgres guarda microssegundos e a restauração voltaria diferente.
     private suspend fun gravar(nova: Batida): Batida {
         val b = nova.copy(horario = nova.horario.truncatedTo(ChronoUnit.SECONDS))
-        validarDia(b.dataJornada, semId = b.id, com = b)
+        // D38: o limite de 16 h e a jornada vizinha só contam ao lançar ou corrigir.
+        if (b.editada) erroAoLancar(b, (-1L..1L).flatMap { dao.batidasDoDia(b.dataJornada.plusDays(it)) }.map { it.toDomain() })?.let { throw IllegalArgumentException(it) }
+        else validarDia(b.dataJornada, semId = b.id, com = b)
         dao.upsert(b.toEntity())
         dao.enfileirar(FilaSync(tabela = "batida", chave = b.id, op = OpSync.UPSERT))
         return b

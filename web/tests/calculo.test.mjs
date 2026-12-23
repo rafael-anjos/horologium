@@ -6,7 +6,7 @@ import {
   PADROES, montarDados, trabalhadoMin, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida,
   resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
   regrasAGuardar, feriadosNacionais, nacionaisQueFaltam, relatorioCsv,
-  jornadaAtual, horarioNaJornada, jornadaValida, diaSeguinte,
+  jornadaAtual, horarioNaJornada, erroAoLancar, diaSeguinte, ERRO_ORDEM, ERRO_LIMITE, ERRO_VIZINHA,
 } from '../calculo.js'
 
 // 2026-11-22 domingo, 23 segunda ... 28 sábado
@@ -548,27 +548,52 @@ test('horarioNaJornada_correcaoCruzaEDeixaDeCruzarAMeiaNoite', () => {
   const corrigida = hm => ({ ...f, horario: horarioNaJornada(seg, 'FIM', hm, [i]) })
   assert.equal(corrigida('01:00').horario, `${ter}T01:00:00`)
   assert.equal(corrigida('23:30').horario, `${seg}T23:30:00`)
-  assert.equal(jornadaValida([i, corrigida('01:00')]), true)
+  assert.equal(erroAoLancar(corrigida('01:00'), [i, f]), null)
 })
 
-test('jornadaValida_ate16hInclusive_erroDeDigitacaoRecusado_sequenciaValidaNaoMuda', () => {
-  const com = (inicio, fim) => {
-    const i = b(seg, 'INICIO', inicio)
-    return [i, { ...b(seg, 'FIM', fim), horario: horarioNaJornada(seg, 'FIM', fim, [i]) }]
-  }
-  assert.equal(jornadaValida(com('14:00', '06:00')), true)
-  assert.equal(jornadaValida(com('14:00', '06:01')), false)
-  assert.equal(jornadaValida(com('08:00', '07:00')), false)
-  assert.equal(jornadaValida(com('08:00', '08:00')), false)
-  assert.equal(sequenciaValida(com('08:00', '07:00')), true) // dado já gravado continua válido
+/** Lança em [dia] a hora digitada, sobre as batidas já gravadas. */
+const lancar = (dia, tipo, hhmm, bs) =>
+  erroAoLancar({ ...b(dia, tipo, hhmm), horario: horarioNaJornada(dia, tipo, hhmm, bs.filter(x => x.dataJornada === dia)) }, bs)
+
+test('erroAoLancar_cruzandoAMeiaNoiteAte16hInclusive_sequenciaValidaNaoMuda', () => {
+  const fim = (inicio, hhmm) => lancar(seg, 'FIM', hhmm, [b(seg, 'INICIO', inicio)])
+  assert.equal(fim('14:00', '06:00'), null)
+  assert.equal(fim('14:00', '06:01'), ERRO_LIMITE)
+  assert.equal(fim('08:00', '07:00'), ERRO_LIMITE) // erro de digitação
+  assert.equal(fim('08:00', '08:00'), ERRO_LIMITE)
+  assert.equal(sequenciaValida([b(seg, 'INICIO', '08:00'), noite(seg, 'FIM', '07:00')]), true) // dado já gravado continua válido
+})
+
+test('erroAoLancar_jornadaNaMesmaDataNaoTemLimiteDeHoras', () => {
+  const i = b(seg, 'INICIO', '05:00'), f = b(seg, 'FIM', '22:00')
+  assert.equal(lancar(seg, 'FIM', '22:00', [i]), null)
+  assert.equal(erroAoLancar({ ...f, horario: `${seg}T23:59:00` }, [i, f]), null)
+  assert.equal(erroAoLancar({ ...i, horario: `${seg}T00:00:00` }, [i, f]), null)
+})
+
+test('erroAoLancar_naoEntraNaJornadaDoDiaSeguinte', () => {
+  const bs = [b(seg, 'INICIO', '17:00'), ...inicioFim(ter, '08:00', '16:00')]
+  assert.equal(lancar(seg, 'FIM', '08:30', bs), ERRO_VIZINHA)
+  assert.equal(lancar(seg, 'FIM', '08:00', bs), null) // horários iguais são aceitos
+  assert.equal(lancar(seg, 'FIM', '08:30', bs.slice(0, 1)), null)
+  assert.equal(lancar(seg, 'FIM', '09:30', bs), ERRO_LIMITE)
+})
+
+test('erroAoLancar_inicioNaoEntraNaJornadaDoDiaAnterior', () => {
+  const ontem = [b(seg, 'INICIO', '18:00'), noite(seg, 'FIM', '02:00')], [i, f] = inicioFim(ter, '08:00', '16:00')
+  assert.equal(lancar(ter, 'INICIO', '01:59', ontem), ERRO_VIZINHA)
+  assert.equal(lancar(ter, 'INICIO', '02:00', ontem), null)
+  assert.equal(erroAoLancar({ ...i, horario: `${ter}T01:00:00` }, [...ontem, i, f]), ERRO_VIZINHA)
+  // já gravadas uma sobre a outra: dá para corrigir o fim de hoje sem mexer em ontem
+  const cedo = b(ter, 'INICIO', '01:00')
+  assert.equal(erroAoLancar({ ...f, horario: `${ter}T15:00:00` }, [...ontem, cedo, f]), null)
 })
 
 test('corrigirInicio_naoMexeNasSeguintes_combinacaoInvalidaRecusada', () => {
   const resto = [noite(seg, 'SAIDA_ALMOCO', '02:00'), noite(seg, 'RETORNO', '03:00'), noite(seg, 'FIM', '06:00')]
-  const comInicio = hm => jornadaValida([{ ...b(seg, 'INICIO', '22:00'), horario: horarioNaJornada(seg, 'INICIO', hm, resto) }, ...resto])
-  assert.deepEqual(['21:00', '23:30', '14:00', '13:59', '01:00'].map(comInicio), [true, true, true, false, false])
+  assert.deepEqual(['21:00', '23:30', '14:00', '13:59', '01:00'].map(hm => lancar(seg, 'INICIO', hm, resto)), [null, null, null, ERRO_LIMITE, ERRO_LIMITE])
   const diurno = jornada(seg, '08:00', '12:00', '13:00', '17:00').slice(1)
-  assert.equal(jornadaValida([{ ...b(seg, 'INICIO', '08:00'), horario: horarioNaJornada(seg, 'INICIO', '22:00', diurno) }, ...diurno]), false)
+  assert.equal(lancar(seg, 'INICIO', '22:00', diurno), ERRO_ORDEM)
 })
 
 test('regrasAGuardar_jornadaDeOntemEmAndamento_naoCongelaEla', () => {

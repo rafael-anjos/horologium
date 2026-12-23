@@ -74,6 +74,7 @@ import com.horologium.app.ui.sheets.DiaSheet
 import com.horologium.app.ui.sheets.SemanaSheet
 import com.horologium.app.ui.theme.Horologium
 import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -107,13 +108,13 @@ fun HorologiumApp(vm: HorologiumViewModel, tema: Tema = Tema.SISTEMA, paleta: Pa
 }
 
 @Composable
-internal fun Telas(vm: HorologiumViewModel) {
+internal fun Telas(vm: HorologiumViewModel, relogio: Flow<LocalDateTime> = agoraPorMinuto) {
     var aba by rememberSaveable { mutableStateOf(Aba.INICIO) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var abertura by remember { mutableStateOf(true) } // D31: a sequência de abertura roda só na entrada no app
     val abrir: (Sheet) -> Unit = { sheet = it }
     val dados by vm.dados.collectAsStateWithLifecycle()
-    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now())
+    val agora by relogio.collectAsStateWithLifecycle(LocalDateTime.now())
     // D38: um só "hoje" no app, a data da jornada em andamento. derivedStateOf: as telas só recompõem quando ela muda.
     val hoje by remember { derivedStateOf { jornadaAtual(agora, dados?.batidas.orEmpty()) } }
     val snack = remember { SnackbarHostState() }
@@ -134,7 +135,7 @@ internal fun Telas(vm: HorologiumViewModel) {
             Box(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
                 AnimatedContent(aba, transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 40 }) togetherWith fadeOut(tween(90)) }, label = "aba") {
                     when (it) {
-                        Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abertura, abrir)
+                        Aba.INICIO -> HomeScreen(dados, hoje, vm::baterPonto, vm::excluirBatida, snack, abertura, relogio, abrir)
                         Aba.HISTORICO -> HistoryScreen(dados, hoje, vm::exportar, abrir)
                         Aba.PERFIL -> ProfileScreen(dados, hoje, vm::salvarEscala, vm::salvarViolacao, vm::salvarConfig,
                             vm::salvarFeriado, vm::adicionarFeriados, vm::removerFeriado)
@@ -148,7 +149,7 @@ internal fun Telas(vm: HorologiumViewModel) {
     when (val s = sheet) {
         is Sheet.Dia -> DiaSheet(s.data, d, hoje, vm::corrigirBatida, vm::lancarBatida, vm::abonar, vm::removerAbono, fechar)
         Sheet.Avisos -> AvisosSheet(d, hoje, vm::marcarLidos, abrir, fechar)
-        Sheet.Semana -> SemanaSheet(d, hoje, fechar)
+        Sheet.Semana -> SemanaSheet(d, hoje, relogio, fechar)
         null -> Unit
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -112,6 +114,7 @@ import com.horologium.app.ui.theme.HorologiumColors
 import com.horologium.app.ui.theme.LocalHorologiumColors
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 // Ícones do <defs> do protótipo.
@@ -138,6 +141,7 @@ fun HomeScreen(
     excluirBatida: (String) -> Unit,
     snack: SnackbarHostState,
     abertura: Boolean = false,
+    relogio: Flow<LocalDateTime> = agoraPorMinuto,
     abrir: (Sheet) -> Unit,
 ) {
     val d = dados ?: return
@@ -158,11 +162,25 @@ fun HomeScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 13.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        val bater: (TipoBatida) -> Unit = { tipo ->
+            baterPonto(tipo) { b ->
+                // D38: a tela já passou para hoje; o aviso conta como terminou a jornada de ontem.
+                val texto = if (b.tipo == FIM && b.diaSeguinte) "${hhmm(b.horario)}. Jornada de ontem finalizada: ${fm(trabalhadoMin(d.batidas.filter { it.dataJornada == b.dataJornada } + b))}"
+                else horaDe(b)
+                avisar("Batida registrada às $texto") { excluirBatida(b.id) }
+            }
+        }
+        var confirmarNovoDia by remember { mutableStateOf(false) }
+        if (confirmarNovoDia) AlertDialog(
+            onDismissRequest = { confirmarNovoDia = false },
+            title = { Text("Iniciar novo dia?") },
+            text = { Text("A jornada de ontem fica sem finalizar e o início de hoje é registrado agora. Você pode lançar o fim de ontem depois, no Histórico.") },
+            confirmButton = { TextButton({ confirmarNovoDia = false; bater(INICIO) }) { Text("Iniciar", color = Horologium.colors.ink) } },
+            dismissButton = { TextButton({ confirmarNovoDia = false }) { Text("Cancelar", color = Horologium.colors.ink) } },
+        )
         val hero = Horologium.colors.noHero()
         CompositionLocalProvider(LocalHorologiumColors provides hero, LocalContentColor provides hero.ink) {
-            CardHoje(d, hoje) { tipo ->
-                baterPonto(tipo) { b -> avisar("Batida registrada às ${horaDe(b)}") { excluirBatida(b.id) } }
-            }
+            CardHoje(d, hoje, relogio, bater) { confirmarNovoDia = true }
         }
         Stats(remember(dias) { resumoPeriodo(dias) })
         CardPeriodo(d.config, hoje, dias, abre.asState(), abrir) { avisar(it, null) }
@@ -174,13 +192,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
+private fun CardHoje(d: Dados, hoje: LocalDate, relogio: Flow<LocalDateTime>, bater: (TipoBatida) -> Unit, novoDia: () -> Unit) {
     val c = Horologium.colors
     val bs = remember(d.batidas, hoje) { d.batidas.filter { it.dataJornada == hoje }.sortedBy { it.horario } }
     val proximas = remember(bs) { proximasBatidas(bs) }
     val dia = remember(d, hoje) { resumos(Periodo(hoje, hoje), hoje, d).single() }
     val encerrada = proximas.isEmpty()
-    val agora by agoraPorMinuto.collectAsStateWithLifecycle(LocalDateTime.now()) // relógio e trabalhadas: só este card recompõe, por minuto
+    val agora by relogio.collectAsStateWithLifecycle(LocalDateTime.now()) // relógio e trabalhadas: só este card recompõe, por minuto
     val vivo = trabalhadoAoVivoMin(bs, agora)
     val data = agora.toLocalDate() // a do relógio, sempre real; [hoje] é a da jornada (D38)
     val deOntem = hoje < data && bs.isNotEmpty() && bs.none { it.tipo == FIM }
@@ -217,7 +235,7 @@ private fun CardHoje(d: Dados, hoje: LocalDate, bater: (TipoBatida) -> Unit) {
                 }
             }
         }
-        if (deOntem) Botao("Iniciar novo dia", IcPlay, Modifier.fillMaxWidth(), suave = true) { bater(INICIO) }
+        if (deOntem) Botao("Iniciar novo dia", IcPlay, Modifier.fillMaxWidth(), suave = true, onClick = novoDia)
     }
 }
 

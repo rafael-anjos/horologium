@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,27 +59,25 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-internal const val ERRO_ORDEM = "Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes."
 internal const val ERRO_FUTURO = "Horário ainda não chegou."
 
-// A ordem vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
+// A recusa vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
 // Horário futuro faria o dia de hoje entrar no saldo antes do FIM real (D3).
-private fun erroDeHorario(jornada: List<Batida>, novo: LocalDateTime, agora: LocalDateTime) =
-    if (!jornadaValida(jornada)) ERRO_ORDEM else if (novo > agora) ERRO_FUTURO else null
+private fun erroDeHorario(nova: Batida, batidas: List<Batida>, agora: LocalDateTime) =
+    erroAoLancar(nova, batidas) ?: if (nova.horario > agora) ERRO_FUTURO else null
 
 // O snackbar do Scaffold fica atrás do sheet: valida aqui e só chama a ação se a sequência continuar válida.
-/** Devolve a mensagem de erro, ou null depois de chamar [acao]. */
-internal fun corrigir(bs: List<Batida>, b: Batida, hora: LocalTime, agora: LocalDateTime, acao: (String, LocalDateTime) -> Unit): String? {
-    val outras = bs.filter { it.id != b.id }
-    val novo = horarioNaJornada(b.dataJornada, b.tipo, hora, outras)
-    erroDeHorario(outras + b.copy(horario = novo), novo, agora)?.let { return it }
+/** Devolve a mensagem de erro, ou null depois de chamar [acao]. [batidas]: as do dia e dos vizinhos (D38). */
+internal fun corrigir(batidas: List<Batida>, b: Batida, hora: LocalTime, agora: LocalDateTime, acao: (String, LocalDateTime) -> Unit): String? {
+    val novo = horarioNaJornada(b.dataJornada, b.tipo, hora, batidas.filter { it.dataJornada == b.dataJornada && it.id != b.id })
+    erroDeHorario(b.copy(horario = novo), batidas, agora)?.let { return it }
     acao(b.id, novo)
     return null
 }
 
-internal fun lancar(bs: List<Batida>, data: LocalDate, tipo: TipoBatida, hora: LocalTime, agora: LocalDateTime, acao: (LocalDate, TipoBatida, LocalDateTime) -> Unit): String? {
-    val novo = horarioNaJornada(data, tipo, hora, bs)
-    erroDeHorario(bs + Batida("", data, tipo, novo), novo, agora)?.let { return it }
+internal fun lancar(batidas: List<Batida>, data: LocalDate, tipo: TipoBatida, hora: LocalTime, agora: LocalDateTime, acao: (LocalDate, TipoBatida, LocalDateTime) -> Unit): String? {
+    val novo = horarioNaJornada(data, tipo, hora, batidas.filter { it.dataJornada == data })
+    erroDeHorario(Batida("", data, tipo, novo), batidas, agora)?.let { return it }
     acao(data, tipo, novo)
     return null
 }
@@ -197,15 +197,19 @@ fun DiaSheet(
     }
 
     when (val e = edicao) {
-        is Edicao.Corrigir -> HorarioDialog("Corrigir ${nomeBatida(e.b.tipo)}", e.b.horario.toLocalTime(), emptyList(), { edicao = null }) { _, hora ->
+        is Edicao.Corrigir -> HorarioDialog(
+            "Corrigir ${nomeBatida(e.b.tipo)}", e.b.horario.toLocalTime(), emptyList(),
+            { _, hora -> horarioNaJornada(data, e.b.tipo, hora, bs.filter { it.id != e.b.id }).toLocalDate() > data }, { edicao = null },
+        ) { _, hora ->
             edicao = null
-            erro = corrigir(bs, e.b, hora, LocalDateTime.now(), corrigirBatida)
+            erro = corrigir(dados.batidas, e.b, hora, LocalDateTime.now(), corrigirBatida)
         }
         Edicao.Lancar -> HorarioDialog(
-            "Lançar batida", bs.lastOrNull()?.horario?.toLocalTime()?.plusHours(1) ?: LocalTime.of(8, 0), proximas, { edicao = null },
+            "Lançar batida", bs.lastOrNull()?.horario?.toLocalTime()?.plusHours(1) ?: LocalTime.of(8, 0), proximas,
+            { tipo, hora -> tipo != null && horarioNaJornada(data, tipo, hora, bs).toLocalDate() > data }, { edicao = null },
         ) { tipo, hora ->
             edicao = null
-            erro = lancar(bs, data, tipo ?: return@HorarioDialog, hora, LocalDateTime.now(), lancarBatida)
+            erro = lancar(dados.batidas, data, tipo ?: return@HorarioDialog, hora, LocalDateTime.now(), lancarBatida)
         }
         null -> Unit
     }
@@ -213,23 +217,31 @@ fun DiaSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HorarioDialog(titulo: String, inicial: LocalTime, tipos: List<TipoBatida>, fechar: () -> Unit, confirmar: (TipoBatida?, LocalTime) -> Unit) {
+private fun HorarioDialog(
+    titulo: String, inicial: LocalTime, tipos: List<TipoBatida>, noDiaSeguinte: (TipoBatida?, LocalTime) -> Boolean, fechar: () -> Unit, confirmar: (TipoBatida?, LocalTime) -> Unit,
+) {
     val estado = rememberTimePickerState(inicial.hour, inicial.minute, is24Hour = true)
     var tipo by remember { mutableStateOf(tipos.firstOrNull()) }
+    val hora = LocalTime.of(estado.hour, estado.minute)
     AlertDialog(
         onDismissRequest = fechar,
         title = { Text(titulo) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (tipos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tipos.forEach { t ->
                         FilterChip(t == tipo, { tipo = t }, label = { Text(nomeBatida(t), textAlign = TextAlign.Center) })
                     }
                 }
+                // Vazia, a linha continua ocupando lugar: o mostrador não anda enquanto se escolhe a hora.
+                Text(
+                    if (noDiaSeguinte(tipo, hora)) "(dia seguinte)" else "", color = Horologium.colors.muted,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
                 TimePicker(estado)
             }
         },
-        confirmButton = { TextButton({ confirmar(tipo, LocalTime.of(estado.hour, estado.minute)) }) { Text("Salvar") } },
+        confirmButton = { TextButton({ confirmar(tipo, hora) }) { Text("Salvar") } },
         dismissButton = { TextButton(fechar) { Text("Cancelar") } },
     )
 }

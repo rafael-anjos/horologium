@@ -18,12 +18,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horologium.app.data.AppDatabase
 import com.horologium.app.data.HorologiumRepository
+import com.horologium.app.domain.Batida
 import com.horologium.app.domain.ConfigApp
 import com.horologium.app.domain.Feriado
 import com.horologium.app.domain.PeriodoModo
 import com.horologium.app.domain.TipoBatida
 import com.horologium.app.ui.home.HomeScreen
 import com.horologium.app.ui.theme.HorologiumTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -35,7 +37,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
-import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp") // na tela padrão do Robolectric o snackbar cobre os botões
@@ -136,23 +137,73 @@ class HomeScreenTest {
         rule.onNode(hasContentDescription("Intervalo às 00:00 (dia seguinte)")).assertExists()
         rule.onNodeWithText("Retorno").performClick()
         rule.onNodeWithText("Iniciar novo dia").performClick()
+        rule.onNodeWithText("Cancelar").performClick()
+        assertEquals(listOf(TipoBatida.RETORNO), batidos)
+        rule.onNodeWithText("Iniciar novo dia").performClick()
+        rule.onNodeWithText("Iniciar").performClick()
+        rule.onNodeWithText("Iniciar novo dia?").assertDoesNotExist()
         assertEquals(listOf(TipoBatida.RETORNO, TipoBatida.INICIO), batidos)
+    }
+
+    /** A tela já passou para hoje: o aviso conta como terminou a jornada de ontem. */
+    @Test
+    fun finalizarDepoisDaMeiaNoiteMostraOTotalDeOntem() {
+        val hoje = LocalDate.now()
+        val ontem = hoje.minusDays(1)
+        val dados = runBlocking {
+            val repo = HorologiumRepository(db)
+            repo.baterPonto(TipoBatida.INICIO, ontem.atTime(22, 0))
+            repo.dados.first()
+        }
+        val fim = Batida("f", ontem, TipoBatida.FIM, hoje.atTime(6, 0))
+        val snack = SnackbarHostState()
+        rule.setContent { HorologiumTheme { Column { SnackbarHost(snack); HomeScreen(dados, ontem, { _, aoBater -> aoBater(fim) }, {}, snack) {} } } }
+        rule.onNodeWithText("Finalizar").performClick()
+        espera(hasText("Batida registrada às 06:00. Jornada de ontem finalizada: 8h00"))
+        rule.onNodeWithText("Desfazer").assertExists()
+    }
+
+    /** Toque duplo grava uma batida só, e o segundo toque não vira aviso de erro no lugar do "Desfazer". */
+    @Test
+    fun segundoToqueEnquantoGravaEIgnorado() {
+        val vm = HorologiumViewModel(HorologiumRepository(db))
+        rule.setContent { HorologiumApp(vm) }
+        espera(hasText("Iniciar expediente"))
+        val gravadas = mutableListOf<Batida>()
+        rule.runOnUiThread { repeat(2) { vm.baterPonto(TipoBatida.INICIO) { gravadas += it } } }
+        rule.waitUntil(5_000) { rule.waitForIdle(); gravadas.isNotEmpty() }
+        assertTrue(vm.dados.value!!.batidas.isNotEmpty()) // só libera o próximo toque com a tela já atualizada
+        rule.waitForIdle()
+        rule.onNodeWithText("Essa batida não é a próxima do dia").assertDoesNotExist()
+        passaUmSegundo()
+        rule.onNodeWithText("Finalizar").performClick()
+        espera(hasText("Jornada encerrada"))
+        assertEquals(1, gravadas.size)
     }
 
     /** O "hoje" das telas sai da jornada em andamento; jornada comum não muda nada. */
     @Test
     fun appUsaAJornadaEmAndamentoComoHoje() {
-        val agora = LocalDateTime.now()
-        val inicio = agora.minusHours(1)
+        val dia = LocalDate.of(2026, 11, 23)
         val repo = HorologiumRepository(db)
-        runBlocking { repo.baterPonto(TipoBatida.INICIO, inicio) }
-        rule.setContent { HorologiumApp(HorologiumViewModel(repo)) }
-        espera(hasText("Finalizar"))
-        val virou = inicio.toLocalDate() != LocalDate.now()
-        assertEquals(if (virou) 1 else 0, rule.onAllNodes(hasText("Iniciar novo dia")).fetchSemanticsNodes().size)
-        rule.onNodeWithText("Finalizar").performClick()
-        some(hasText("Finalizar"))
-        assertEquals(inicio.toLocalDate(), runBlocking { repo.dados.first() }.batidas.last().dataJornada)
+        runBlocking { repo.baterPonto(TipoBatida.INICIO, dia.atTime(22, 0)) }
+        val relogio = MutableStateFlow(dia.atTime(23, 59))
+        val vm = HorologiumViewModel(repo)
+        rule.setContent { HorologiumTheme { Telas(vm, relogio) } }
+        espera(hasText("23:59"))
+        rule.onNodeWithText("Finalizar").assertExists()
+        rule.onNodeWithText("Iniciar novo dia").assertDoesNotExist()
+
+        relogio.value = dia.plusDays(1).atTime(1, 0) // virou com o app aberto
+        espera(hasText("Jornada iniciada ontem"))
+        rule.onNodeWithText("3h00").assertExists()
+        rule.onNodeWithText("24 de novembro de 2026").assertExists()
+        rule.onNodeWithText("Finalizar").assertExists()
+        rule.onNodeWithText("Iniciar novo dia").assertExists()
+
+        relogio.value = dia.plusDays(1).atTime(14, 0) // 16 h: deixa de ser o "hoje"
+        espera(hasText("Iniciar expediente"))
+        rule.onNodeWithText("Jornada iniciada ontem").assertDoesNotExist()
     }
 
     @Test

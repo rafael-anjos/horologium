@@ -2,7 +2,7 @@
 // D22: nada dinâmico entra por innerHTML. Tudo é montado por h()/textContent.
 import {
   montarDados, trabalhadoAoVivoMin, proximasBatidas, sequenciaValida, resumos, periodo, resumoPeriodo, avisos, agoraLocal, somarDias, diaSemana,
-  regraEm, regrasAGuardar, nacionaisQueFaltam, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO, jornadaAtual, horarioNaJornada, jornadaValida, diaSeguinte,
+  regraEm, regrasAGuardar, nacionaisQueFaltam, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO, jornadaAtual, horarioNaJornada, erroAoLancar, diaSeguinte, trabalhadoMin,
 } from './calculo.js';
 import { criarCeu } from './ceu.js';
 
@@ -68,7 +68,6 @@ const PILULA = { ZERO: 'trab', POSITIVO: 'extra', NEGATIVO: 'falta', SEM_LANCAME
 const ROTULO_VIOLACAO = { ALMOCO_ACIMA: 'Almoço acima de', ALMOCO_ABAIXO: 'Almoço abaixo de', EXTRA_ACIMA: 'Extra por jornada acima de' };
 const textoViolacao = (t, lim) => ({ ALMOCO_ACIMA: 'almoço acima de ', ALMOCO_ABAIXO: 'almoço abaixo de ', EXTRA_ACIMA: 'extra acima de ' })[t] + fm(lim);
 const VIOLACOES = ['ALMOCO_ACIMA', 'ALMOCO_ABAIXO', 'EXTRA_ACIMA'];
-const ERRO_ORDEM = 'Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes.';
 const ERRO_FUTURO = 'Horário ainda não chegou.';
 const ERRO_REDE = 'Não foi possível salvar. Verifique a conexão.';
 const ERRO_ATUALIZAR = 'Não foi possível atualizar. Verifique a conexão.';
@@ -157,8 +156,9 @@ const linhaBatida = b => ({ id: b.id, data_jornada: b.dataJornada, tipo: b.tipo,
 
 // Ações: mesmas regras e mensagens do HorologiumRepository.
 async function gravarBatida(b) {
-  // D38: o limite de 16 h só vale ao lançar ou corrigir.
-  exigir((b.editada ? jornadaValida : sequenciaValida)(doDia(b.dataJornada).filter(x => x.id !== b.id).concat(b)), 'Ordem de batidas inválida para este dia');
+  // D38: o limite de 16 h e a jornada vizinha só contam ao lançar ou corrigir.
+  const erro = b.editada ? erroAoLancar(b, d.batidas) : !sequenciaValida(doDia(b.dataJornada).concat(b)) && 'Ordem de batidas inválida para este dia';
+  exigir(!erro, erro);
   await gravar('batida', linhaBatida(b));
 }
 async function baterPonto(tipo) {
@@ -302,7 +302,7 @@ function renderHome() {
       h('span', { id: 'wkt', class: 'n20' }, fm(vivo)), h('span', { class: 'cap' }, deOntem ? 'trabalhadas' : 'trabalhadas hoje'),
       encerrada && chip(s > 0 ? 'Hora extra ' + sg(s) : s < 0 ? 'Hora falta ' + sg(s) : 'Jornada cumprida', cor(s), 'margin-top:4px'))),
   deOntem && chip('Jornada iniciada ontem', '', 'align-self:flex-start'), tl, botoes,
-  deOntem && h('button', { class: 'btn soft', on: { click: () => bater('INICIO') } }, ic('play'), 'Iniciar novo dia'));
+  deOntem && h('button', { class: 'btn soft', on: { click: e => confirmarNovoDia(e.currentTarget) } }, ic('play'), 'Iniciar novo dia'));
   hojeCard.style.gap = '14px';
 
   const p = periodo(d.config, hoje), dias = resumos(p, hoje, d), rp = resumoPeriodo(dias);
@@ -365,11 +365,25 @@ setInterval(tick, 1000);
 
 async function bater(tipo) {
   let b;
+  const foco = $('#s-home').contains(document.activeElement);
   const ok = await rodar(async () => { b = await baterPonto(tipo); pop = true; });
   pop = false;
   if (!ok) return;
+  // O redesenho troca os botões: quem usa teclado segue no botão principal do ponto, ou no card se a jornada encerrou.
+  if (foco && document.activeElement === document.body) {
+    const hero = $('#s-home .hero');
+    hero.tabIndex = -1;
+    ($('button:not(:disabled)', hero) || hero).focus();
+  }
   navigator.vibrate && navigator.vibrate(12);
-  toast('Batida registrada às ' + horaDe(b), () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
+  // D38: a tela já passou para hoje; o aviso conta como terminou a jornada de ontem.
+  const texto = b.tipo === 'FIM' && diaSeguinte(b) ? `${hhmm(b.horario)}. Jornada de ontem finalizada: ${fm(trabalhadoMin(doDia(b.dataJornada)))}` : horaDe(b);
+  toast('Batida registrada às ' + texto, () => rodar(() => excluirBatida(b.id)).then(ok => ok && toast('Batida desfeita')));
+}
+function confirmarNovoDia(from) {
+  abrirFolha(() => [head('Iniciar novo dia?', 'Jornada iniciada ontem'), h('p', {}, 'A jornada de ontem fica sem finalizar e o início de hoje é registrado agora. Você pode lançar o fim de ontem depois, no Histórico.'),
+    h('div', { class: 'acoes' }, h('button', { class: 'btn soft', on: { click: fecharFolha } }, 'Cancelar'),
+      h('button', { class: 'btn', on: { click: () => { fecharFolha(); bater('INICIO'); } } }, 'Iniciar'))], from);
 }
 function semana() {
   const dom = somarDias(hoje, -(diaSemana(hoje) % 7));
@@ -436,14 +450,17 @@ function abrirDia(data, from) {
       const corr = est.edicao.b, tipos = corr ? [] : prox;
       if (!corr && !tipos.includes(est.edicao.tipo)) est.edicao.tipo = tipos[0];
       const ini = corr ? hhmm(corr.horario) : bs.length ? p2((+hhmm(bs[bs.length - 1].horario).slice(0, 2) + 1) % 24) + hhmm(bs[bs.length - 1].horario).slice(2) : '08:00';
-      const inp = h('input', { type: 'time', id: 'ed-hora', value: est.edicao.hora || ini, required: true, on: { input: e => { est.edicao.hora = e.target.value; } } });
+      const tipo = corr ? corr.tipo : est.edicao.tipo, outras = bs.filter(b => b.id !== corr?.id);
+      const digitada = () => ({ id: corr?.id, dataJornada: data, tipo, horario: horarioNaJornada(data, tipo, inp.value, outras) });
+      const dica = h('p', { class: 'info', 'aria-live': 'polite' });
+      const dizerDia = () => { dica.textContent = inp.value && diaSeguinte(digitada()) ? '(dia seguinte)' : ''; };
+      const inp = h('input', { type: 'time', id: 'ed-hora', value: est.edicao.hora || ini, required: true, on: { input: e => { est.edicao.hora = e.target.value; dizerDia(); } } });
+      dizerDia();
       const salvar = async () => {
-        const hora = inp.value;
-        if (!hora) { erro.textContent = 'Informe o horário.'; return; }
-        const tipo = corr ? corr.tipo : est.edicao.tipo, outras = bs.filter(b => b.id !== corr?.id);
-        const novo = horarioNaJornada(data, tipo, hora, outras);
-        // A ordem vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
-        if (!jornadaValida(outras.concat({ dataJornada: data, tipo, horario: novo }))) { erro.textContent = ERRO_ORDEM; return; }
+        if (!inp.value) { erro.textContent = 'Informe o horário.'; return; }
+        const nova = digitada(), novo = nova.horario, recusa = erroAoLancar(nova, d.batidas);
+        // A recusa vem antes: 07:00 digitado depois de um início às 08:00 cairia amanhã, e "ainda não chegou" esconderia o engano (D38).
+        if (recusa) { erro.textContent = recusa; return; }
         if (novo > agoraLocal()) { erro.textContent = ERRO_FUTURO; return; } // D3: horário futuro faria hoje entrar no saldo antes do FIM real
         if (await rodar(() => corr ? corrigirBatida(corr.id, novo) : lancarBatida(data, tipo, novo), erro)) { est.edicao = null; folhaAtual(true); }
       };
@@ -452,7 +469,7 @@ function abrirDia(data, from) {
         tipos.length > 0 && h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo da batida' }, tipos.map(t => h('button', {
           class: 'fchip', 'aria-pressed': String(t === est.edicao.tipo), 'data-foco': 'tipo' + t, on: { click: () => { est.edicao.tipo = t; folhaAtual(true); } },
         }, NOME_BATIDA[t]))),
-        campo('Horário', 'clock', inp),
+        campo('Horário', 'clock', inp), dica,
         h('div', { class: 'acoes' }, h('button', { class: 'btn', 'data-foco': 'lancar', on: { click: salvar } }, 'Salvar'),
           h('button', { class: 'btn soft', 'data-foco': 'lancar', on: { click: () => abrirForm(null) } }, 'Cancelar')));
     }

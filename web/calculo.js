@@ -92,10 +92,18 @@ export function horarioNaJornada(data, tipo, hhmm, outras) {
   return anterior == null || h > anterior ? h : somarDias(h, 1) + h.slice(10)
 }
 
-/** D38: regra de lançar e corrigir: além da ordem, no máximo 16 h da primeira à última batida. O que já está gravado segue só [sequenciaValida]. */
-export function jornadaValida(batidas) {
-  const ord = porHorario(batidas)
-  return sequenciaValida(batidas) && utc(ord.at(-1).horario) - utc(ord[0].horario) <= LIMITE_JORNADA
+export const ERRO_ORDEM = 'Horário fora de ordem: as batidas seguem início, intervalo, retorno e fim, em horários crescentes.'
+export const ERRO_LIMITE = 'Com esse horário, a jornada vai até o dia seguinte e passa de 16 horas. Confira o horário.'
+export const ERRO_VIZINHA = 'Esse horário entra na jornada do outro dia. Confira os horários dos dois dias.'
+
+/** D38: por que recusar a batida [b] ao lançar ou corrigir, ou null. [batidas]: as do dia dela e dos vizinhos. O que já está gravado segue só [sequenciaValida]. */
+export function erroAoLancar(b, batidas) {
+  const jornada = porHorario(batidas.filter(x => x.dataJornada === b.dataJornada && x.id !== b.id).concat(b)), ultima = jornada.at(-1)
+  const horarios = dias => batidas.filter(x => x.dataJornada === somarDias(b.dataJornada, dias)).map(x => x.horario)
+  if (!sequenciaValida(jornada)) return ERRO_ORDEM
+  if (diaSeguinte(ultima) && utc(ultima.horario) - utc(jornada[0].horario) > LIMITE_JORNADA) return ERRO_LIMITE
+  if (horarios(1).some(h => h < ultima.horario) || (b.tipo === INICIO && horarios(-1).some(h => h > b.horario))) return ERRO_VIZINHA
+  return null
 }
 
 export const diaSeguinte = b => b.horario.slice(0, 10) > b.dataJornada
