@@ -710,7 +710,7 @@ function salvarCsv(per, nome) {
 const INTERACOES = ['pointerdown', 'keydown'];
 function limparRelatorio() {
   INTERACOES.forEach(e => removeEventListener(e, limparRelatorio, true));
-  $('#relatorio').replaceChildren();
+  $('#relatorio')?.replaceChildren(); // index.html antigo logo após publicar
   document.title = 'Horologium';
 }
 function imprimir(per, nome) {

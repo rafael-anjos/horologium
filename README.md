@@ -109,5 +109,5 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 
 ## Pendências
 - Roteiro manual ponta a ponta com o Supabase real: criar conta, confirmar e-mail, redefinir senha, isolamento entre duas contas, Android e web na mesma conta.
-- Testar em aparelho/emulador (a UI foi verificada por Robolectric e leitura de código).
+- Testar em aparelho de verdade (a UI foi verificada por Robolectric e num celular virtual com Android 14).
 - Publicação na Play Store: build release assinado + R8 (ver `docs/deploy.md`).
