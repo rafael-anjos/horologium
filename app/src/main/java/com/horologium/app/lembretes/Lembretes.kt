@@ -113,7 +113,8 @@ class Lembretes(
             val agora = agora().toLocalDateTime()
             val atual = d?.let { lembreteDaJornada(agora, it, p) }
             val armado = horario(ARMADO)
-            var tratado = horario(TRATADO)
+            // De um dia que ainda não chegou: o relógio foi adiantado e voltou, e o aviso daquele dia ainda deve sair.
+            var tratado = horario(TRATADO)?.takeIf { it.toLocalDate() <= agora.toLocalDate() }
             if (atual != null && atual.quando != tratado) {
                 // Só o que foi armado antes da hora: o ligado, alterado ou lançado com o horário já passado não avisa.
                 // Aparelho desligado por dias: o armado é de um dia anterior, e o início de hoje vale no lugar dele.

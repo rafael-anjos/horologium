@@ -382,6 +382,18 @@ class LembretesTest {
     }
 
     /** Fim do horário de verão em Nova York: em 01/11/2026 a hora de 01:00 a 01:59 acontece duas vezes. */
+    @Test fun relogioAdiantadoUmDiaEVoltado_oAvisoDoDiaCertoAindaSai() {
+        ligar(PrefsLembretes(inicio = true)); esperaAlarme(seg.atTime(8, 0))
+        disparar(seg.atTime(8, 1)); esperaAlarme(ter.atTime(8, 0))
+        app.relogio = ter.atTime(9, 0); receber() // adiantou para terça: avisa e trata
+        esperaAlarme(ter.plusDays(1).atTime(8, 0))
+        app.relogio = seg.atTime(10, 0); receber()
+        esperaAlarme(ter.atTime(8, 0))
+        assertEquals(emptyList<String>(), naTela())
+        disparar(ter.atTime(8, 1))
+        ate("aviso de terça") { naTela().size == 1 }
+    }
+
     private fun horaRepetida(ligadoNaSegunda: Boolean) {
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
         val dom = LocalDate.of(2026, 11, 1)
