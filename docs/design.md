@@ -55,7 +55,7 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 - Duas abas: `navigator.locks` serializa as gravações e deixa só uma aba enviar ou puxar por vez; o evento `storage` redesenha a outra. Como o `localStorage` chega às outras abas com atraso, uma versão no Cache API diz quando a leitura está em dia.
 - Sessão salva abre a cópia local, mesmo com o token vencido. Sessão recusada pede login e mantém a cópia só se houver pendência. Cada pedido leva o token da conta dona da fila: trocar de conta em outra aba não mistura dados.
 - No topo da tela: "Sem internet" e "N alterações aguardando envio". Sair só com a fila vazia, e apaga a cópia local. Excluir conta exige internet e apaga a cópia.
-- `sw.js`: abrir a página busca todos os arquivos na rede e troca o conjunto guardado inteiro; sem rede, ou depois de 5 s, abre o guardado. Guarda só os arquivos do app e o supabase-js, nunca chamadas ao Supabase.
+- `sw.js`: abrir a página busca os arquivos na rede (os ícones, só quando o `sw.js` muda) e troca o conjunto guardado inteiro; sem rede, ou depois de 5 s, abre o guardado. Guarda só os arquivos do app e o supabase-js, nunca chamadas ao Supabase.
 
 ## 5. Arquitetura
 5.2 SQLite é a fonte de verdade. Uma fila de sync envia alterações direto ao Supabase. Ao reinstalar, o app recupera a cópia da nuvem. Um único celular: sem resolução de conflitos.

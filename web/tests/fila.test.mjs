@@ -62,6 +62,12 @@ test('usuarios separados', () => {
   assert.notEqual(chaveLocal('A'), chaveLocal('B'))
 })
 
+test('copia antiga sem uma tabela nova ganha a tabela vazia', () => {
+  const { feriado, ...antiga } = { ...vazio, batida: [batida('a')] }
+  const armazem = { getItem: () => JSON.stringify({ L: antiga, fila: [] }) }
+  assert.deepEqual(ler(armazem, 'A').L, { ...antiga, feriado: [] })
+})
+
 test('sw.js guarda tudo que a pagina carrega, com o mesmo supabase-js', () => {
   const texto = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8')
   const html = texto('index.html'), app = texto('app.js'), sw = texto('sw.js')

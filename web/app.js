@@ -134,7 +134,7 @@ const apagar = (tabela, linha) => mudarLinha({ tabela, op: 'DELETE', linha });
  */
 async function rodar(fn, erroEl) {
   if (erroEl) erroEl.textContent = '';
-  const u = uid;
+  const u = uid, naTela = L;
   try {
     const depois = await travar(() => {
       const salvo = u === uid && ler(localStorage, u);
@@ -145,6 +145,7 @@ async function rodar(fn, erroEl) {
     if (depois) depois();
     atualizar(); sincronizar(); return true;
   } catch (e) {
+    if (JSON.stringify(L) !== JSON.stringify(naTela)) atualizar(); // outra aba mudou os dados: a recusa vale para o que está guardado, não para a tela antiga
     if (e instanceof Regra && erroEl) erroEl.textContent = e.message; else toast(e.message);
     return false;
   }
@@ -152,13 +153,14 @@ async function rodar(fn, erroEl) {
 
 /** Falha do sync: [message] vazia não vira aviso, porque o indicador já diz. */
 class Falha extends Error { constructor(msg = '', semRede = false) { super(msg); this.semRede = semRede; } }
+const prazo = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; }; // AbortSignal.timeout só existe no Safari 16
 /** Pedido ao Supabase como [u]. Devolve a resposta; lança se faltar rede ou sessão. */
 async function pedir(u, montar) {
   if (!navigator.onLine) throw new Falha('', true);
   const { data: { session }, error } = await sb.auth.getSession();
   // Sem token o supabase-js mandaria a chave anônima, e outra aba pode ter trocado de conta: o pedido leva o token de [u] ou não sai.
   if (session?.user.id !== u) throw new Falha('', !!error);
-  const r = await montar().setHeader('Authorization', 'Bearer ' + session.access_token).abortSignal(AbortSignal.timeout(20000));
+  const r = await montar().setHeader('Authorization', 'Bearer ' + session.access_token).abortSignal(prazo(20000));
   if (r.error && !r.status) throw new Falha('', true);
   if (r.error && u === uid && (r.status === 401 || ['PGRST301', 'PGRST303'].includes(r.error.code) || /jwt/i.test(r.error.message || ''))) {
     infoL.textContent = SESSAO_EXPIROU;
@@ -185,8 +187,8 @@ let sinc = null, querPuxar = false, semRede = false, avisado = false, jaSalva = 
 /** Envia a fila em ordem. Como no Android, um item que falha segura os seguintes e continua guardado. */
 async function enviar(u) {
   for (;;) {
-    const salvo = await travar(() => ler(localStorage, u)), f = salvo?.fila[0]; // com a trava: leitura atrasada reenviaria um item que outra aba já enviou
-    if (u === uid) fila = salvo?.fila ?? [];
+    // Com a trava: leitura atrasada reenviaria um item que outra aba já enviou.
+    const f = await travar(() => { const itens = ler(localStorage, u)?.fila ?? []; if (u === uid) fila = itens; return itens[0]; });
     if (!f || u !== uid) return;
     const { error, status } = await pedir(u, () => f.op === 'DELETE' ? sb.from(f.tabela).delete().match({ user_id: u, ...f.linha })
       : sb.from(f.tabela).upsert({ ...f.linha, user_id: u }, { onConflict: CONFLITO(f.tabela), ignoreDuplicates: f.novo }));
@@ -217,9 +219,9 @@ async function puxar(u) {
 /** Envia a fila e, se pedido, puxa a nuvem. Uma aba por vez: nenhum envio termina no meio de um download. Devolve true se ficou em dia. */
 function sincronizar(comPuxar = false) {
   querPuxar ||= comPuxar;
+  setTimeout(indicador, 1000); // envio rápido não pisca o aviso; a cada chamada, porque a rodada em andamento pode demorar
   return sinc ??= (async () => {
     clearTimeout(novaTentativa);
-    setTimeout(indicador, 1000); // envio rápido não pisca o aviso
     await null; // [sinc] precisa estar atribuído antes de ser limpo no fim
     let ok = true;
     while (ok && uid && (querPuxar || fila.length)) {
@@ -240,9 +242,16 @@ function sincronizar(comPuxar = false) {
   })();
 }
 function indicador() {
-  $('#rede').textContent = [(semRede || !navigator.onLine) && 'Sem internet', fila.length && pl(fila.length, 'alteração aguardando envio', 'alterações aguardando envio')].filter(Boolean).join(' · ');
+  const e = $('#rede');
+  if (!e) return; // logo após publicar, o index.html ainda pode ser o antigo
+  const t = [(semRede || !navigator.onLine) && 'Sem internet', fila.length && pl(fila.length, 'alteração aguardando envio', 'alterações aguardando envio')].filter(Boolean).join(' · ');
+  if (e.textContent !== t) e.textContent = t; // o leitor de tela repetiria o aviso
 }
-addEventListener('online', () => uid && sincronizar(true));
+addEventListener('online', () => {
+  // Campo interno do supabase-js, presa em 2.119.2 pela integridade: sem zerar, a renovação que falhou sem rede só é tentada de novo depois de 60 s.
+  sb.auth.lastRefreshFailure = null;
+  if (uid) sincronizar(true);
+});
 addEventListener('offline', indicador);
 const exigir = (ok, msg) => { if (!ok) throw new Regra(msg); };
 const doDia = data => d.batidas.filter(b => b.dataJornada === data);
@@ -1063,6 +1072,7 @@ $('#f-nova').addEventListener('submit', e => {
   });
 });
 async function entrou(s) {
+  if (!navigator.locks) { tela('espera'); $('#e-msg').textContent = 'Este navegador é antigo demais para o Horologium. Atualize-o e abra de novo.'; return; }
   if (uid && uid !== s.user.id) saiu(); // outra conta entrou, talvez em outra aba
   const u = uid = s.user.id; email = s.user.email || '';
   tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true; girar(true);

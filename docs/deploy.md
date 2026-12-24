@@ -22,7 +22,7 @@ Supabase: projeto `horologium-sp` (`nrtrqjkijdvcackeetto`), região **sa-east-1 
 
 - Os seis novos entram no `MAPA` **antes** do push. Sem `fila.js` o app não abre; se faltar qualquer outro, o service worker não instala e a web só deixa de abrir sem internet.
 - `sw.js` precisa ficar na raiz, com o tipo certo. Se o worker mandar o cabeçalho `Content-Security-Policy`, o do `sw.js` tem de liberar em `connect-src` o próprio site e `https://cdn.jsdelivr.net`.
-- Cada abertura da página confere todos os arquivos na rede e troca o conjunto guardado inteiro, ou nenhum (`sw.js`). Se o worker guarda cada arquivo por até 5 minutos em separado, ele ainda pode entregar `app.js` novo com `calculo.js` antigo logo depois de um push, como já acontecia; passados os 5 minutos, a próxima abertura com internet corrige.
+- Cada abertura da página confere os arquivos na rede, menos os ícones, e troca o conjunto guardado inteiro, ou nenhum (`sw.js`). Se o worker guarda cada arquivo por até 5 minutos em separado, ele ainda pode entregar `app.js` novo com `calculo.js` antigo logo depois de um push, como já acontecia; passados os 5 minutos, a próxima abertura com internet corrige.
 - Arquivo novo em `web/` também entra na lista do `sw.js`; trocar a versão do supabase-js muda `index.html` e `sw.js`. `tests/fila.test.mjs` falha se um dos dois for esquecido.
 
 ### Para fazer no painel do Supabase (`nrtrqjkijdvcackeetto`)

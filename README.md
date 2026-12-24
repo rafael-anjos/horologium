@@ -21,7 +21,7 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **403 testes:** 266 no Android, 98 na web e 39 no banco.
+- **404 testes:** 266 no Android, 99 na web e 39 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -95,6 +95,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - Sair e Excluir conta apagam os dados do aparelho. Sair só é liberado depois que todas as alterações foram enviadas.
 - Se a sessão de uma conta cair sem Sair (por exemplo, conta excluída pela web) e outra conta entrar no mesmo aparelho, os dados da conta anterior são apagados, inclusive alterações que não chegaram a ser enviadas.
 - Na web, a sessão, a cópia dos registros e as alterações por enviar ficam no navegador (localStorage), sem criptografia. Limpar os dados do site apaga o que ainda não foi enviado; o Safari faz isso sozinho após 7 dias sem uso, se o app não estiver instalado na tela de início.
+- A web exige navegador de 2022 ou mais novo (no iPhone e no Mac, Safari 15.4).
 - Na web, o primeiro acesso, entrar, criar conta, redefinir a senha e excluir a conta exigem internet.
 - Se o servidor recusar de vez uma alteração, ela e as seguintes ficam guardadas no aparelho e o app não deixa Sair (Android e web).
 - A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.

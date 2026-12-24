@@ -22,6 +22,9 @@ export function mesclar(base, fila) {
 
 // shortcut: a conta inteira numa chave só, para dados e fila mudarem juntos; o localStorage aceita uns 5 milhões de caracteres (mais de 20 anos de batidas). Migrar para IndexedDB se isso não bastar.
 export const chaveLocal = uid => 'horologium.dados.' + uid;
-/** { L, fila } da conta, ou null. */
-export const ler = (armazem, uid) => JSON.parse(armazem.getItem(chaveLocal(uid)));
+/** { L, fila } da conta, ou null. Tabela criada depois da cópia vem vazia até a nuvem ser puxada. */
+export function ler(armazem, uid) {
+  const dados = JSON.parse(armazem.getItem(chaveLocal(uid)));
+  return dados && { ...dados, L: { ...Object.fromEntries(TABELAS.map(t => [t, []])), ...dados.L } };
+}
 export const guardar = (armazem, uid, dados) => armazem.setItem(chaveLocal(uid), JSON.stringify(dados));
