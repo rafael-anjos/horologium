@@ -456,7 +456,7 @@ function renderHome() {
       r.trabalhadoMin > 0 && h('span', { class: 'b', style: `height:${Math.min(36, Math.max(4, 36 * r.trabalhadoMin / 600))}px` }), 'DSTQQSS'[i]))));
 
   $('#s-home').replaceChildren(hojeCard,
-    h('div', { class: 'stats' }, stat('clock', sg(rp.saldoMin), 'saldo', 'dest'), stat('cal', String(rp.diasTrabalhados), 'dias trabalhados'), stat('warn', String(rp.violacoes), 'violações')),
+    h('div', { class: 'stats' }, stat('clock', sg(rp.saldoMin), 'saldo', 'dest'), stat('cal', String(rp.diasTrabalhados), rp.diasTrabalhados === 1 ? 'dia trabalhado' : 'dias trabalhados'), stat('warn', String(rp.violacoes), 'violações')),
     periodoCard, h('div', { class: 'two' }, avisosCard, semanaCard));
   tick();
 }

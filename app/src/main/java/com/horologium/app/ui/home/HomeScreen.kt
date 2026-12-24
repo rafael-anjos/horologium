@@ -336,7 +336,7 @@ private fun Checkpoint(b: Batida) {
 private fun Stats(r: ResumoPeriodo) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Stat(IcClockF, sg(r.saldoMin), "saldo", destaque = true)
-        Stat(IcCalF, "${r.diasTrabalhados}", "dias trabalhados")
+        Stat(IcCalF, "${r.diasTrabalhados}", if (r.diasTrabalhados == 1) "dia trabalhado" else "dias trabalhados")
         Stat(IcWarnF, "${r.violacoes}", "violações")
     }
 }
@@ -379,7 +379,7 @@ private fun CardPeriodo(config: ConfigApp, hoje: LocalDate, dias: List<ResumoDia
     Column(Modifier.fillMaxWidth().card(c).padding(21.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(titulo, style = MaterialTheme.typography.bodyMedium)
-            Text("$trabalhados dias trabalhados", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            Text(if (trabalhados == 1) "1 dia trabalhado" else "$trabalhados dias trabalhados", style = MaterialTheme.typography.bodyMedium, color = c.muted)
         }
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
             "DSTQQSS".forEach {
