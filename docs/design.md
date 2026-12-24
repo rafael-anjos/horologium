@@ -48,6 +48,15 @@ Fora: múltiplos dispositivos; backend Node.js; dados de terceiros.
 - `POST_NOTIFICATIONS` (Android 13 ou mais novo) só é pedida ao ligar uma chave; negada, a chave continua desligada. Com as notificações bloqueadas, o card explica e abre as configurações do Android; as chaves já ligadas ficam como estão e voltam a valer ao liberar.
 - Sair, Excluir conta e sessão encerrada cancelam os alarmes, apagam as preferências e tiram a notificação da tela.
 
+4.8 Web instalável e sem internet:
+- **D40. A web abre e registra sem internet, e envia depois, como o Android** (substitui a D20). Cópia dos dados e fila ficam no `localStorage`, numa chave por conta. Cada ação relê a cópia, valida a regra e grava tudo de uma vez; se não couber, nada muda e a pessoa é avisada.
+- `fila.js` segue o `Sync.kt`: uma pendência por linha (vale a última), enviada em ordem; o pendente vence a nuvem, inclusive exclusão. A nova tentativa reusa o id da batida. Batida que a nuvem já tem (23505) sai da fila, vale a da nuvem e aparece "Essa batida já estava salva.".
+- Envia a cada ação, ao abrir, ao voltar para a aba, quando a conexão volta e a cada 30 s enquanto falhar. Recusa definitiva avisa e continua na fila, segurando as seguintes, como no Android.
+- Duas abas: `navigator.locks` serializa as gravações e deixa só uma aba enviar ou puxar por vez; o evento `storage` redesenha a outra. Como o `localStorage` chega às outras abas com atraso, uma versão no Cache API diz quando a leitura está em dia.
+- Sessão salva abre a cópia local, mesmo com o token vencido. Sessão recusada pede login e mantém a cópia só se houver pendência. Cada pedido leva o token da conta dona da fila: trocar de conta em outra aba não mistura dados.
+- No topo da tela: "Sem internet" e "N alterações aguardando envio". Sair só com a fila vazia, e apaga a cópia local. Excluir conta exige internet e apaga a cópia.
+- `sw.js`: abrir a página busca todos os arquivos na rede e troca o conjunto guardado inteiro; sem rede, ou depois de 5 s, abre o guardado. Guarda só os arquivos do app e o supabase-js, nunca chamadas ao Supabase.
+
 ## 5. Arquitetura
 5.2 SQLite é a fonte de verdade. Uma fila de sync envia alterações direto ao Supabase. Ao reinstalar, o app recupera a cópia da nuvem. Um único celular: sem resolução de conflitos.
 5.3 Até 100 mil usuários; cada usuário só vê os próprios dados.

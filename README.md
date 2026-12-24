@@ -15,13 +15,13 @@ Controle de ponto pessoal, para Android e web. Você registra início, almoço, 
 - Histórico por dia, mês, ano ou período, com exportação em PDF e planilha (CSV).
 - No Android, lembretes opcionais: hora de iniciar, de voltar do intervalo e meta do dia completa.
 - Seis paletas, cada uma no claro e no escuro.
-- No Android os dados ficam no aparelho, funcionam sem internet e sincronizam com o Supabase. A web lê e grava direto no Supabase.
+- Funciona sem internet no Android e na web: os dados ficam no aparelho e sincronizam com o Supabase quando a conexão volta. A web pode ser instalada como app.
 
 ## Decisões técnicas
 - **Nada calculado é gravado.** O banco guarda só as batidas; saldo, falta e violação saem de um motor de cálculo puro.
 - **Mesmas regras em Kotlin e JavaScript**, com testes espelhados.
 - **Sem API própria.** O isolamento entre contas fica no Postgres (Row Level Security) e tem teste automático.
-- **394 testes:** 266 no Android, 89 na web e 39 no banco.
+- **403 testes:** 266 no Android, 98 na web e 39 no banco.
 
 Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](docs/backlog.md), [publicação](docs/deploy.md), [privacidade](docs/privacidade.md).
 
@@ -31,7 +31,7 @@ Mais: [design](docs/design.md), [visual](docs/visual.md), [decisões e backlog](
 - Room (SQLite) como fonte de verdade; nada calculado é gravado
 - Supabase (Postgres + Auth + RLS) via supabase-kt; sem API própria
 - WorkManager para enviar a fila de alterações
-- Testes: JUnit + Robolectric (Android), node:test + PGlite (SQL, sem Docker), node:test (cálculo da web)
+- Testes: JUnit + Robolectric (Android), node:test + PGlite (SQL, sem Docker), node:test (cálculo e fila da web)
 
 ## Estrutura
 ```
@@ -49,8 +49,9 @@ supabase/migrations/0003 e 0004     paletas
 supabase/migrations/0005_escala_anterior_tolerancia.sql  histórico da escala e tolerância
 supabase/migrations/0006_feriado.sql  feriados
 supabase/tests/                     RLS e exclusão (PGlite)
-web/index.html, app.js, calculo.js, ceu.js  app web (calculo.js = port de Calculo.kt; ceu.js = constelação do acesso)
-web/tests/                          testes do cálculo e da constelação (node:test)
+web/index.html, app.js, calculo.js, fila.js, ceu.js  app web (calculo.js = port de Calculo.kt; fila.js = fila e mescla do Sync.kt; ceu.js = constelação do acesso)
+web/sw.js, manifest.webmanifest     abrir sem internet e instalar
+web/tests/                          testes do cálculo, da fila e da constelação (node:test)
 ```
 
 ## Compilar e testar
@@ -66,7 +67,7 @@ sdk.dir=C\:\\Users\\<você>\\AppData\\Local\\Android\\Sdk
 .\gradlew.bat lintDebug                         # opcional
 npm --prefix supabase ci
 npm --prefix supabase test                      # migration + RLS no PGlite
-npm --prefix web run test:tz                    # cálculo da web em UTC, São Paulo e Tóquio
+npm --prefix web run test:tz                    # cálculo e fila da web em UTC, São Paulo e Tóquio
 ```
 Instalar num aparelho: `adb install app\build\outputs\apk\debug\app-debug.apk`.
 
@@ -74,7 +75,7 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 
 ## Ligar a um projeto Supabase
 1. Crie um projeto em supabase.com.
-2. Aplique as migrations em ordem: cole os arquivos de `supabase/migrations/`, de `0001` a `0006`, no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
+2. Aplique as migrations em ordem: cole os arquivos de `supabase/migrations/`, de `0001` a `0007`, no SQL Editor e execute (ou `npx supabase db push` com a CLI ligada ao projeto). Em seguida rode `select has_table_privilege('postgres','auth.users','delete');`: precisa retornar `true`, senão "Excluir conta" falha.
 3. Em Project Settings → API copie a URL e a **anon key** (nunca a service_role) para o `local.properties`:
    ```
    SUPABASE_URL=https://<ref>.supabase.co
@@ -93,7 +94,9 @@ Sem as chaves do Supabase o app abre direto, sem login: isso serve só para debu
 - Numa instalação antiga, de antes do login obrigatório, os registros locais sobem para a primeira conta que entrar.
 - Sair e Excluir conta apagam os dados do aparelho. Sair só é liberado depois que todas as alterações foram enviadas.
 - Se a sessão de uma conta cair sem Sair (por exemplo, conta excluída pela web) e outra conta entrar no mesmo aparelho, os dados da conta anterior são apagados, inclusive alterações que não chegaram a ser enviadas.
-- A versão web só funciona com internet: se uma gravação falhar, nada muda na tela e aparece um aviso. A sessão fica guardada no navegador (localStorage).
+- Na web, a sessão, a cópia dos registros e as alterações por enviar ficam no navegador (localStorage), sem criptografia. Limpar os dados do site apaga o que ainda não foi enviado; o Safari faz isso sozinho após 7 dias sem uso, se o app não estiver instalado na tela de início.
+- Na web, o primeiro acesso, entrar, criar conta, redefinir a senha e excluir a conta exigem internet.
+- Se o servidor recusar de vez uma alteração, ela e as seguintes ficam guardadas no aparelho e o app não deixa Sair (Android e web).
 - A web é servida por um worker do Cloudflare Pages que lê os arquivos de `web/` da branch `master` no GitHub; um push leva até 5 minutos para aparecer.
 - Girar a tela durante o login cancela e desloga (sem perda de dados); basta entrar de novo.
 - Aviso de jornada sem finalizar aparece na inbox ao abrir o app (sem notificação push).

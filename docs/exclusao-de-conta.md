@@ -18,6 +18,6 @@ Mande um e-mail para **[e-mail de contato]** a partir do endereço da conta, com
 | E-mail e conta | apagados |
 | Registros e configurações na nuvem | apagados |
 | Registros no aparelho Android | apagados (veja acima o caso da exclusão pela web) |
-| Sessão no navegador | encerrada |
+| Sessão e cópia dos registros no navegador onde você excluiu | apagadas |
 
 Depois da exclusão não usamos mais nenhum desses dados. As cópias de segurança e os registros técnicos do provedor da nuvem são eliminados automaticamente em até [N] dias.

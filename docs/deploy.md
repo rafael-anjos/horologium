@@ -4,9 +4,26 @@ Objetivo: publicar o app na Play Store com o backup no Supabase funcionando. As 
 
 Estado atual: Android com login obrigatório e sincronização nos dois sentidos com a web; app web publicado. 126 testes Android, 30 de SQL e 57 de cálculo da web. Ainda não rodou em aparelho nem foi testado de ponta a ponta com o Supabase real (roteiro manual pendente).
 
-Código em https://github.com/rafael-anjos/horologium. O app web (`web/`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve `index.html`, `app.js`, `calculo.js`, `ceu.js`, `favicon.svg` e `icone-180.png` de `web/` na `master`, pelo raw do GitHub (qualquer outro caminho dá 404), então cada push o atualiza em até 5 min. **Arquivo novo em `web/` precisa entrar no `MAPA` do worker antes do push**; sem isso dá 404 e o app não abre. O protótipo com dados fake (`docs/prototype.html`) fica só no repositório como referência. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
+Código em https://github.com/rafael-anjos/horologium. O app web (`web/`) está em https://horologium-prototipo.pages.dev: um `_worker.js` no Cloudflare Pages serve os arquivos de `web/` na `master` listados abaixo, pelo raw do GitHub (qualquer outro caminho dá 404), então cada push o atualiza em até 5 min. **Arquivo novo em `web/` precisa entrar no `MAPA` do worker antes do push**; sem isso dá 404 e o app não abre. O protótipo com dados fake (`docs/prototype.html`) fica só no repositório como referência. Não há backend no Workers: o app fala direto com o Supabase, protegido por RLS.
 
 Supabase: projeto `horologium-sp` (`nrtrqjkijdvcackeetto`), região **sa-east-1 (São Paulo)**, com `0001` e `0002` aplicadas em 2026-11-28. Conferido: `has_table_privilege('postgres','auth.users','delete') = true`, RLS e a policy `dono` nas 6 tabelas, anon sem acesso (REST devolve 401) e sem EXECUTE em `excluir_conta`. O aviso do advisor sobre `rls_auto_enable` é do próprio Supabase (event trigger) e pode ser ignorado. O projeto antigo `horologium` (`sigsijflnvynmpgbddhg`, Oregon) deve ser excluído no painel. Faltam os itens 3 (Auth/SMTP) e 5 (teste com 2 contas) da Fase 1.
+
+### Arquivos que o worker do Pages precisa servir
+| Caminho | Content-Type |
+|---|---|
+| `/` (`index.html`) | `text/html; charset=utf-8` |
+| `/app.js`, `/calculo.js`, `/ceu.js` | `text/javascript; charset=utf-8` |
+| `/fila.js` (novo) | `text/javascript; charset=utf-8` |
+| `/sw.js` (novo) | `text/javascript; charset=utf-8` |
+| `/manifest.webmanifest` (novo) | `application/manifest+json` |
+| `/favicon.svg` | `image/svg+xml` |
+| `/icone-180.png` | `image/png` |
+| `/icone-192.png`, `/icone-512.png`, `/icone-maskable-512.png` (novos) | `image/png` |
+
+- Os seis novos entram no `MAPA` **antes** do push. Sem `fila.js` o app não abre; se faltar qualquer outro, o service worker não instala e a web só deixa de abrir sem internet.
+- `sw.js` precisa ficar na raiz, com o tipo certo. Se o worker mandar o cabeçalho `Content-Security-Policy`, o do `sw.js` tem de liberar em `connect-src` o próprio site e `https://cdn.jsdelivr.net`.
+- Cada abertura da página confere todos os arquivos na rede e troca o conjunto guardado inteiro, ou nenhum (`sw.js`). Se o worker guarda cada arquivo por até 5 minutos em separado, ele ainda pode entregar `app.js` novo com `calculo.js` antigo logo depois de um push, como já acontecia; passados os 5 minutos, a próxima abertura com internet corrige.
+- Arquivo novo em `web/` também entra na lista do `sw.js`; trocar a versão do supabase-js muda `index.html` e `sw.js`. `tests/fila.test.mjs` falha se um dos dois for esquecido.
 
 ### Para fazer no painel do Supabase (`nrtrqjkijdvcackeetto`)
 1. Authentication → Providers → Email: habilitado, com "Confirm email" ligado.

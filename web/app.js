@@ -5,6 +5,7 @@ import {
   regraEm, regrasAGuardar, nacionaisQueFaltam, relatorio, relatorioCsv, DIAS, TEXTO_ESTADO, jornadaAtual, horarioNaJornada, erroAoLancar, diaSeguinte, trabalhadoMin,
 } from './calculo.js';
 import { criarCeu } from './ceu.js';
+import { TABELAS, CHAVE, enfileirar, mesclar, chaveLocal, ler, guardar } from './fila.js';
 
 // Públicas por definição (D22): URL do projeto e chave publishable (sb_publishable_), nunca a chave secreta.
 const SUPABASE_URL = 'https://nrtrqjkijdvcackeetto.supabase.co';
@@ -69,15 +70,16 @@ const ROTULO_VIOLACAO = { ALMOCO_ACIMA: 'Almoço acima de', ALMOCO_ABAIXO: 'Almo
 const textoViolacao = (t, lim) => ({ ALMOCO_ACIMA: 'almoço acima de ', ALMOCO_ABAIXO: 'almoço abaixo de ', EXTRA_ACIMA: 'extra acima de ' })[t] + fm(lim);
 const VIOLACOES = ['ALMOCO_ACIMA', 'ALMOCO_ABAIXO', 'EXTRA_ACIMA'];
 const ERRO_FUTURO = 'Horário ainda não chegou.';
-const ERRO_REDE = 'Não foi possível salvar. Verifique a conexão.';
+const ERRO_GUARDAR = 'Não foi possível salvar neste aparelho. Libere espaço no navegador e tente de novo.';
+const ERRO_RECUSA = 'O servidor recusou uma alteração. Ela continua guardada neste aparelho.';
+const SESSAO_EXPIROU = 'Sua sessão expirou. Entre de novo.';
+const SEM_INTERNET = 'Sem internet. Conecte-se e tente de novo.';
 const ERRO_ATUALIZAR = 'Não foi possível atualizar. Verifique a conexão.';
 
 /* ---------- estado ---------- */
-const TABELAS = ['escala_dia', 'escala_anterior', 'batida', 'abono', 'feriado', 'config_violacao', 'aviso_lido', 'config_app'];
-const CHAVE = { batida: ['id'], abono: ['data'], feriado: ['data'], escala_dia: ['dia_semana'], escala_anterior: ['dia_semana', 'ate'], config_violacao: ['tipo'], aviso_lido: ['tipo', 'data_jornada'], config_app: [] };
 const CONFLITO = t => t === 'batida' ? 'id' : ['user_id', ...CHAVE[t]].join(','); // igual ao Sync.kt
 // D38: [hoje] é a data da jornada em andamento; [dataReal], a do relógio. Os dois saem juntos de atualizar().
-let uid = null, email = '', L = null, d = null, dataReal = agoraLocal().slice(0, 10), hoje = dataReal;
+let uid = null, email = '', L = null, fila = [], d = null, dataReal = agoraLocal().slice(0, 10), hoje = dataReal;
 const ui = { aba: 'home', sel: null, busca: 'Mês', flt: 'Todos', hd: null, hm: null, ha: null, hi: null, hf: null, fd: null, fn: '', ft: false };
 
 /* ---------- toast ---------- */
@@ -98,83 +100,168 @@ function toast(t, desfazer) {
   agendar(desfazer ? 4500 : 2600);
 }
 
-/* ---------- dados (D20: online-only) ---------- */
+/* ---------- dados (D40): a tela lê e grava a cópia local; a fila leva à nuvem ---------- */
 class Regra extends Error {}
-const sessaoPerdida = (error, status) => status === 401 || error?.code === 'PGRST301' || error?.code === 'PGRST303' || /jwt/i.test(error?.message || '');
-async function falhou(error, status) {
-  if (sessaoPerdida(error, status)) { $('#l-info').textContent = 'Sua sessão expirou. Entre de novo.'; await sb.auth.signOut({ scope: 'local' }); throw new Regra('Sua sessão expirou. Entre de novo.'); }
-  throw new Error(ERRO_REDE);
+// Todo ler-mudar-gravar da cópia local passa por esta trava: duas abas não perdem itens uma da outra.
+// O localStorage chega às outras abas com atraso, depois até da trava: a versão no Cache API, sempre em dia, diz o que esperar.
+const VERSAO = 'horologium.versao';
+const travar = fn => navigator.locks.request('horologium.dados', async () => {
+  const cofre = await caches.open(VERSAO), atual = await (await cofre.match('/versao'))?.text();
+  for (let i = 0; atual && localStorage.getItem(VERSAO) !== atual && i < 100; i++) await new Promise(r => setTimeout(r, 10)); // até 1 s: a aba pode ter fechado entre as duas gravações
+  try { return fn(); } finally {
+    const nova = crypto.randomUUID();
+    try { localStorage.setItem(VERSAO, nova); await cofre.put('/versao', new Response(nova)); } catch { /* sem espaço: as outras abas só esperam 1 s */ }
+  }
+});
+function guardarLocal(u, dados) { try { guardar(localStorage, u, dados); } catch { throw new Error(ERRO_GUARDAR); } }
+function abrir(dados) { ({ L, fila } = dados); derivar(); }
+/** Mostra o que está guardado, se for diferente do que está na tela. */
+function trocar(dados) {
+  const antes = JSON.stringify(L);
+  abrir(dados);
+  if (JSON.stringify(L) !== antes) atualizar();
+  indicador();
+  if (telaAtual === 'espera' && $('#app').hidden) mostrarApp();
 }
-// shortcut: carrega todas as linhas da conta (paginado de 1000 em 1000, até vir página vazia, igual ao Android); filtrar por período no select se passar de ~10 mil batidas.
-async function baixar(t) {
-  const out = [];
-  for (let i = 0; ; i += 1000) {
-    let q = sb.from(t).select('*');
-    for (const k of CHAVE[t].length ? CHAVE[t] : ['user_id']) q = q.order(k);
-    const { data, error, status } = await q.range(i, i + 999);
-    if (error) await falhou(error, status);
-    if (!data.length) return out;
-    out.push(...data);
+addEventListener('storage', e => { if (e.key === chaveLocal(uid) && e.newValue) trocar(ler(localStorage, uid) ?? { L, fila }); });
+
+const mudarLinha = item => { L = mesclar(L, [item]); fila = enfileirar(fila, item); };
+const gravar = (tabela, linha, novo) => mudarLinha({ tabela, op: 'UPSERT', linha, novo });
+const apagar = (tabela, linha) => mudarLinha({ tabela, op: 'DELETE', linha });
+/**
+ * Roda uma ação sobre a cópia mais nova e guarda tudo de uma vez, ou nada. A ação pode devolver o que fazer depois de salvo.
+ * Erro de regra vai para [erroEl] (ou toast). Devolve true se salvou; o envio segue em segundo plano.
+ */
+async function rodar(fn, erroEl) {
+  if (erroEl) erroEl.textContent = '';
+  const u = uid;
+  try {
+    const depois = await travar(() => {
+      const salvo = u === uid && ler(localStorage, u);
+      if (!salvo) throw new Error(SESSAO_EXPIROU);
+      abrir(salvo);
+      try { const f = fn(); guardarLocal(u, { L, fila }); return f; } catch (e) { abrir(salvo); throw e; }
+    });
+    if (depois) depois();
+    atualizar(); sincronizar(); return true;
+  } catch (e) {
+    if (e instanceof Regra && erroEl) erroEl.textContent = e.message; else toast(e.message);
+    return false;
   }
 }
-let escritas = 0; // gravações confirmadas: uma carga que começou antes de uma delas voltaria sem ela
-async function carregar() {
-  const u = uid, e = escritas;
-  const r = await Promise.all(TABELAS.map(baixar));
-  if (u !== uid) return; // trocou de conta durante o download: descarta para não misturar dados
-  if (e !== escritas) return carregar();
-  L = Object.fromEntries(TABELAS.map((t, i) => [t, r[i]]));
-  atualizar();
+
+/** Falha do sync: [message] vazia não vira aviso, porque o indicador já diz. */
+class Falha extends Error { constructor(msg = '', semRede = false) { super(msg); this.semRede = semRede; } }
+/** Pedido ao Supabase como [u]. Devolve a resposta; lança se faltar rede ou sessão. */
+async function pedir(u, montar) {
+  if (!navigator.onLine) throw new Falha('', true);
+  const { data: { session }, error } = await sb.auth.getSession();
+  // Sem token o supabase-js mandaria a chave anônima, e outra aba pode ter trocado de conta: o pedido leva o token de [u] ou não sai.
+  if (session?.user.id !== u) throw new Falha('', !!error);
+  const r = await montar().setHeader('Authorization', 'Bearer ' + session.access_token).abortSignal(AbortSignal.timeout(20000));
+  if (r.error && !r.status) throw new Falha('', true);
+  if (r.error && u === uid && (r.status === 401 || ['PGRST301', 'PGRST303'].includes(r.error.code) || /jwt/i.test(r.error.message || ''))) {
+    infoL.textContent = SESSAO_EXPIROU;
+    await sb.auth.signOut({ scope: 'local' });
+    throw new Falha();
+  }
+  return r;
 }
-const mesmaChave = (t, a, b) => CHAVE[t].every(k => String(a[k]) === String(b[k]));
-async function gravar(t, linha) {
-  const { error, status } = await sb.from(t).upsert({ ...linha, user_id: uid }, { onConflict: CONFLITO(t) });
-  // Outra tentativa, aba ou aparelho já gravou esta batida (0007): mostra o que está salvo.
-  if (t === 'batida' && error?.code === '23505') { await carregar(); throw new Error('Essa batida já estava salva.'); }
-  if (error) await falhou(error, status);
-  escritas++;
-  L[t] = L[t].filter(x => !mesmaChave(t, x, linha)).concat(linha);
+// shortcut: carrega todas as linhas da conta (paginado de 1000 em 1000, até vir página vazia, igual ao Android); filtrar por período no select se passar de ~10 mil batidas.
+async function baixar(t, u) {
+  const out = [];
+  for (;;) {
+    const { data, error } = await pedir(u, () => {
+      let q = sb.from(t).select('*').eq('user_id', u);
+      for (const k of CHAVE[t].length ? CHAVE[t] : ['user_id']) q = q.order(k);
+      return q.range(out.length, out.length + 999);
+    });
+    if (error) throw new Falha(ERRO_ATUALIZAR);
+    if (!data.length) return out;
+    out.push(...data.map(({ user_id, ...linha }) => linha));
+  }
 }
-async function apagar(t, chave) {
-  let q = sb.from(t).delete().eq('user_id', uid);
-  for (const [k, v] of Object.entries(chave)) q = q.eq(k, v);
-  const { error, status } = await q;
-  if (error) await falhou(error, status);
-  escritas++;
-  L[t] = L[t].filter(x => !mesmaChave(t, x, chave));
+let sinc = null, querPuxar = false, semRede = false, avisado = false, jaSalva = false, novaTentativa;
+/** Envia a fila em ordem. Como no Android, um item que falha segura os seguintes e continua guardado. */
+async function enviar(u) {
+  for (;;) {
+    const salvo = await travar(() => ler(localStorage, u)), f = salvo?.fila[0]; // com a trava: leitura atrasada reenviaria um item que outra aba já enviou
+    if (u === uid) fila = salvo?.fila ?? [];
+    if (!f || u !== uid) return;
+    const { error, status } = await pedir(u, () => f.op === 'DELETE' ? sb.from(f.tabela).delete().match({ user_id: u, ...f.linha })
+      : sb.from(f.tabela).upsert({ ...f.linha, user_id: u }, { onConflict: CONFLITO(f.tabela), ignoreDuplicates: f.novo }));
+    // Outra tentativa, aba ou aparelho já gravou esta batida (0007): vale a da nuvem.
+    const repetida = f.tabela === 'batida' && error?.code === '23505';
+    if (error && !repetida) throw new Falha(status < 500 && status !== 408 && status !== 429 ? ERRO_RECUSA : '');
+    if (repetida) jaSalva = true;
+    if (repetida || f.novo) querPuxar = true;
+    await travar(() => { const g = ler(localStorage, u); if (g) guardarLocal(u, { ...g, fila: g.fila.filter(x => x.id !== f.id) }); });
+  }
 }
-/** Roda uma ação; erro de regra vai para [erroEl] (ou toast), erro de rede sempre em toast (D20). Devolve true se deu certo. */
-// Uma escrita por vez: toque duplo com rede lenta não grava duas batidas.
-let gravando = false;
-async function rodar(fn, erroEl) {
-  if (gravando) return false;
-  gravando = true;
-  const aviso = setTimeout(() => { document.body.classList.add('gravando'); toast('Salvando…'); clearTimeout(toastT); }, 300);
-  if (erroEl) erroEl.textContent = '';
-  try { await fn(); atualizar(); return true; }
-  catch (e) {
-    if (e instanceof Regra && erroEl) erroEl.textContent = e.message; else toast(e.message || ERRO_REDE);
-    return false;
-  } finally { gravando = false; clearTimeout(aviso); document.body.classList.remove('gravando'); if (toastEl.textContent === 'Salvando…') esconderToast(); }
+/** A nuvem substitui a cópia local, menos o que ainda está na fila. */
+async function puxar(u) {
+  querPuxar = false;
+  try {
+    const tinha = ler(localStorage, u), nuvem = await Promise.all(TABELAS.map(t => baixar(t, u)));
+    await travar(() => {
+      const salvo = ler(localStorage, u);
+      if (u !== uid || (tinha && !salvo)) return; // saiu da conta durante o download, aqui ou em outra aba
+      const pendentes = salvo?.fila ?? [];
+      const dados = { L: mesclar(Object.fromEntries(TABELAS.map((t, i) => [t, nuvem[i]])), pendentes), fila: pendentes };
+      guardarLocal(u, dados);
+      trocar(dados);
+    });
+  } catch (e) { querPuxar = true; throw e; }
+  if (jaSalva && u === uid) { jaSalva = false; toast('Essa batida já estava salva.'); }
 }
+/** Envia a fila e, se pedido, puxa a nuvem. Uma aba por vez: nenhum envio termina no meio de um download. Devolve true se ficou em dia. */
+function sincronizar(comPuxar = false) {
+  querPuxar ||= comPuxar;
+  return sinc ??= (async () => {
+    clearTimeout(novaTentativa);
+    setTimeout(indicador, 1000); // envio rápido não pisca o aviso
+    await null; // [sinc] precisa estar atribuído antes de ser limpo no fim
+    let ok = true;
+    while (ok && uid && (querPuxar || fila.length)) {
+      const u = uid;
+      try {
+        await navigator.locks.request('horologium.envio', async () => { await enviar(u); if (querPuxar && u === uid) await puxar(u); });
+        semRede = avisado = false;
+      } catch (e) {
+        if (u !== uid) continue;
+        ok = false; semRede = !!e.semRede;
+        if (e.message && !avisado) { avisado = true; toast(e.message); }
+        novaTentativa = setTimeout(() => sincronizar(), 30000);
+      }
+    }
+    sinc = null;
+    indicador();
+    return ok;
+  })();
+}
+function indicador() {
+  $('#rede').textContent = [(semRede || !navigator.onLine) && 'Sem internet', fila.length && pl(fila.length, 'alteração aguardando envio', 'alterações aguardando envio')].filter(Boolean).join(' · ');
+}
+addEventListener('online', () => uid && sincronizar(true));
+addEventListener('offline', indicador);
 const exigir = (ok, msg) => { if (!ok) throw new Regra(msg); };
 const doDia = data => d.batidas.filter(b => b.dataJornada === data);
 const linhaBatida = b => ({ id: b.id, data_jornada: b.dataJornada, tipo: b.tipo, horario: b.horario, editada: b.editada });
 
 // Ações: mesmas regras e mensagens do HorologiumRepository.
-async function gravarBatida(b) {
+function gravarBatida(b) {
   // D38: o limite de 16 h e a jornada vizinha só contam ao lançar ou corrigir.
   const erro = b.editada ? erroAoLancar(b, d.batidas) : !sequenciaValida(doDia(b.dataJornada).concat(b)) && 'Ordem de batidas inválida para este dia';
   exigir(!erro, erro);
-  await gravar('batida', linhaBatida(b));
+  gravar('batida', linhaBatida(b));
 }
-async function baterPonto(tipo) {
+function baterPonto(tipo) {
   const agora = agoraLocal(); // D21: relógio local, segundos inteiros
   // D38: início é sempre no dia do toque ("Iniciar novo dia"); as outras seguem a jornada em andamento.
   const data = tipo === 'INICIO' ? agora.slice(0, 10) : jornadaAtual(agora, d.batidas);
   exigir(proximasBatidas(doDia(data)).includes(tipo), 'Essa batida não é a próxima do dia');
   const b = { id: crypto.randomUUID(), dataJornada: data, tipo, horario: agora, editada: false };
-  await gravarBatida(b);
+  gravarBatida(b);
   return b;
 }
 const lancarBatida = (data, tipo, horario) => gravarBatida({ id: crypto.randomUUID(), dataJornada: data, tipo, horario, editada: true });
@@ -183,55 +270,53 @@ function corrigirBatida(id, horario) {
   exigir(b, 'Batida não encontrada');
   return gravarBatida({ ...b, horario, editada: true });
 }
-async function excluirBatida(id) {
+function excluirBatida(id) {
   const b = d.batidas.find(x => x.id === id);
   exigir(b, 'Batida não encontrada');
   // Dia já inválido (união do Android) pode ser limpo mesmo que continue inválido.
   if (sequenciaValida(doDia(b.dataJornada))) exigir(sequenciaValida(doDia(b.dataJornada).filter(x => x.id !== id)), 'Ordem de batidas inválida para este dia');
-  await apagar('batida', { id });
+  apagar('batida', { id });
 }
-async function abonar(data, motivo) {
+function abonar(data, motivo) {
   exigir(motivo.trim() !== '', 'Informe o motivo do abono');
-  await gravar('abono', { data, motivo: motivo.trim() });
+  gravar('abono', { data, motivo: motivo.trim() });
 }
 const removerAbono = data => apagar('abono', { data });
 /** D37: um por data; gravar de novo a mesma data troca o nome. */
-async function salvarFeriado(data, nome) {
+function salvarFeriado(data, nome) {
   exigir(nome.trim() !== '', 'Informe o nome do feriado');
   exigir(nome.trim().length <= 60, 'O nome do feriado deve ter até 60 caracteres');
-  await gravar('feriado', { data, nome: nome.trim() });
+  gravar('feriado', { data, nome: nome.trim() });
 }
 const removerFeriado = data => apagar('feriado', { data });
-async function adicionarNacionais() {
-  // Num pedido só, e sem trocar o nome que outro aparelho já gravou: volta só o que entrou, e recarregar mostra o resto.
-  const { data, error, status } = await sb.from('feriado').upsert(nacionaisQueFaltam(hoje, d).map(f => ({ ...f, user_id: uid })), { onConflict: CONFLITO('feriado'), ignoreDuplicates: true }).select('data');
-  if (error) await falhou(error, status);
-  escritas++;
-  await carregar().catch(e => { throw e instanceof Regra ? e : new Error(ERRO_ATUALIZAR); }); // já gravou: não dizer que não salvou
-  toast(pl(data.length, 'feriado adicionado', 'feriados adicionados'));
+function adicionarNacionais() {
+  // novo: sem trocar o nome que outro aparelho já gravou; depois do envio, puxar mostra o da nuvem.
+  const faltam = nacionaisQueFaltam(hoje, d);
+  for (const f of faltam) gravar('feriado', f, true);
+  return () => toast(pl(faltam.length, 'feriado adicionado', 'feriados adicionados'));
 }
-/** D34: dias já realizados ficam com a regra de quando aconteceram. Grava antes da mudança: se falhar, nada muda. */
-const guardarRegras = dias => Promise.all(regrasAGuardar(dias, hoje, d).map(r => gravar('escala_anterior',
-  { dia_semana: r.diaSemana, ate: r.ate, minutos_min: r.minutosMin, folga: r.folga, tolerancia_min: r.toleranciaMin })));
-async function salvarEscala(e) {
+/** D34: dias já realizados ficam com a regra de quando aconteceram. Entra na fila antes da mudança, para chegar antes à nuvem. */
+const guardarRegras = dias => regrasAGuardar(dias, hoje, d).forEach(r => gravar('escala_anterior',
+  { dia_semana: r.diaSemana, ate: r.ate, minutos_min: r.minutosMin, folga: r.folga, tolerancia_min: r.toleranciaMin }));
+function salvarEscala(e) {
   exigir(Number.isInteger(e.minutosMin) && e.minutosMin >= 0 && e.minutosMin <= 1440, 'Minutos devem ficar entre 0 e 1440');
-  await guardarRegras([e.diaSemana]);
-  await gravar('escala_dia', { dia_semana: e.diaSemana, minutos_min: e.minutosMin, folga: e.folga });
+  guardarRegras([e.diaSemana]);
+  gravar('escala_dia', { dia_semana: e.diaSemana, minutos_min: e.minutosMin, folga: e.folga });
 }
-async function salvarViolacao(v) {
+function salvarViolacao(v) {
   exigir(Number.isInteger(v.limiteMin) && v.limiteMin >= 0 && v.limiteMin <= 1440, 'Limite deve ficar entre 0 e 1440 minutos');
-  await gravar('config_violacao', { tipo: v.tipo, limite_min: v.limiteMin, ativa: v.ativa });
+  gravar('config_violacao', { tipo: v.tipo, limite_min: v.limiteMin, ativa: v.ativa });
 }
-async function salvarConfig(c) {
+function salvarConfig(c) {
   const ok = n => Number.isInteger(n) && n >= 1 && n <= 31;
   exigir(ok(c.diaIni) && ok(c.diaFim), 'Dia do período deve ficar entre 1 e 31');
   exigir(Number.isInteger(c.toleranciaMin) && c.toleranciaMin >= 0 && c.toleranciaMin <= 60, 'Tolerância deve ficar entre 0 e 60 minutos');
-  if (c.toleranciaMin !== d.config.toleranciaMin) await guardarRegras([1, 2, 3, 4, 5, 6, 7]);
-  await gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema, paleta: c.paleta, tolerancia_min: c.toleranciaMin });
+  if (c.toleranciaMin !== d.config.toleranciaMin) guardarRegras([1, 2, 3, 4, 5, 6, 7]);
+  gravar('config_app', { periodo_modo: c.periodoModo, dia_ini: c.diaIni, dia_fim: c.diaFim, tema: c.tema, paleta: c.paleta, tolerancia_min: c.toleranciaMin });
 }
-async function marcarLidos(lista) {
-  // shortcut: um upsert por aviso, como o Android enfileira; mandar em lote se "Marcar todos" ficar lento.
-  for (const a of lista) await gravar('aviso_lido', { tipo: a.tipo, data_jornada: a.dataJornada });
+function marcarLidos(lista) {
+  // shortcut: um envio por aviso, como no Android; mandar em lote se "Marcar todos" ficar lento.
+  for (const a of lista) gravar('aviso_lido', { tipo: a.tipo, data_jornada: a.dataJornada });
 }
 
 /* ---------- render ---------- */
@@ -255,20 +340,26 @@ function visualSalvo() {
   try { const v = JSON.parse(localStorage.getItem(VISUAL)) || {}; aplicarVisual(v.tema, v.paleta); } catch { aplicarVisual(); }
 }
 visualSalvo();
-function atualizar() {
-  if (!L) return;
+function derivar() {
   d = montarDados(L);
   const agora = agoraLocal();
   dataReal = agora.slice(0, 10); hoje = jornadaAtual(agora, d.batidas);
+}
+function atualizar() {
+  if (!L) return;
+  derivar();
   const { tema, paleta } = d.config;
   // D31: com o app já na tela, a cor nova se abre a partir do toque.
   const trocou = !$('#app').hidden && (tema !== visual.tema || paleta !== visual.paleta);
   if (trocou && document.startViewTransition && !semMovimento.matches) document.startViewTransition(() => aplicarVisual(tema, paleta)); else aplicarVisual(tema, paleta);
   try { localStorage.setItem(VISUAL, JSON.stringify({ tema, paleta })); } catch { /* sem storage: o login só não lembra a paleta */ }
+  const foco = document.activeElement?.id;
   renderHome();
   if (ui.aba === 'hist') renderHist();
   if (ui.aba === 'perfil') renderPerfil();
   if (folhaAtual) folhaAtual(true);
+  // O sync redesenha sem toque da pessoa: o foco volta ao mesmo controle.
+  if (foco && document.activeElement === document.body) document.getElementById(foco)?.focus({ preventScroll: true });
 }
 const card = (cls, ...kids) => h('div', { class: 'card ' + cls }, ...kids);
 const selo = (icone, cls = '') => h('span', { class: 'ic p ' + cls }, icone);
@@ -360,7 +451,7 @@ function renderHome() {
     periodoCard, h('div', { class: 'two' }, avisosCard, semanaCard));
   tick();
 }
-let pop = false;
+let pop = false, ultima = -Infinity;
 function tick() {
   if (!d) return;
   const agora = agoraLocal();
@@ -372,11 +463,13 @@ function tick() {
 setInterval(tick, 1000);
 
 async function bater(tipo) {
+  if (performance.now() - ultima < 1000) return; // toque duplo: o segundo cairia no botão da próxima etapa
+  ultima = performance.now();
   let b;
   const foco = $('#s-home').contains(document.activeElement);
-  const ok = await rodar(async () => { b = await baterPonto(tipo); pop = true; });
+  const ok = await rodar(() => { b = baterPonto(tipo); pop = true; });
   pop = false;
-  if (!ok) return;
+  if (!ok) { ultima = -Infinity; return; }
   // O redesenho troca os botões: quem usa teclado segue no botão principal do ponto, ou no card se a jornada encerrou.
   if (foco && document.activeElement === document.body) {
     const hero = $('#s-home .hero');
@@ -690,7 +783,7 @@ function renderPerfil() {
 
   const erroConta = h('p', { class: 'erro', 'aria-live': 'polite' });
   const conta = h('div', { class: 'card col', style: 'gap:8px' }, titulo('user', 'Conta', email),
-    h('button', { class: 'btn soft', on: { click: () => sb.auth.signOut({ scope: 'local' }) } }, 'Sair'),
+    h('button', { class: 'btn soft', on: { click: () => sair(erroConta) } }, 'Sair'),
     h('button', { class: 'btn soft perigo', on: { click: e => confirmarExclusao(e.currentTarget, erroConta) } }, 'Excluir conta'), erroConta);
 
   trocarFilhos($('#s-perfil'), [h('h1', {}, 'Perfil'),
@@ -736,11 +829,10 @@ function feriadosPerfil(titulo) {
     return h('div', { class: 'set' }, h('span', { class: 'col quebra', style: 'flex:1' }, h('span', {}, f.nome), h('span', { class: 'cap' }, `${dataBr(f.data)} · ${nomeDia(f.data)}`)),
       h('button', { class: 'ib', id, 'aria-label': `Remover ${f.nome}, ${dataBr(f.data)}`, on: { click: remover } }, ic('x')));
   };
-  const salvar = async () => {
+  const salvar = () => {
     const data = ui.fd ?? hoje;
-    await salvarFeriado(data, ui.fn);
-    ui.fn = '';
-    toast(`Feriado de ${dataBr(data).slice(0, 5)} salvo`);
+    salvarFeriado(data, ui.fn);
+    return () => { ui.fn = ''; toast(`Feriado de ${dataBr(data).slice(0, 5)} salvo`); };
   };
   const dataAtual = ui.fd ?? hoje;
   if (dataAtual && ferData.value !== dataAtual) ferData.value = dataAtual; // '' é data pela metade: fica como está no campo
@@ -792,10 +884,11 @@ function confirmarExclusao(from, erroConta) {
       const { error } = await sb.rpc('excluir_conta');
       if (error) { btn.disabled = false; btn.textContent = 'Excluir'; erro.textContent = 'Não foi possível excluir a conta. Verifique a conexão e tente de novo.'; erroConta.textContent = ''; return; }
       fecharFolha();
+      localStorage.removeItem(chaveLocal(uid)); fila = [];
       await sb.auth.signOut({ scope: 'local' }); // o usuário já não existe no servidor
       $('#l-info').textContent = 'Conta excluída.';
     });
-    return [head('Excluir conta?', email), h('p', {}, 'Isso apaga sua conta e todos os seus registros na nuvem. Não dá para desfazer.'), erro,
+    return [head('Excluir conta?', email), h('p', {}, 'Isso apaga sua conta e todos os seus registros na nuvem e neste navegador. Não dá para desfazer.'), erro,
       h('div', { class: 'acoes' }, h('button', { class: 'btn soft', 'data-close': true, on: { click: fecharFolha } }, 'Cancelar'), btn)];
   }, from);
 }
@@ -896,6 +989,8 @@ const erroCad = (msg, campos) => marcarErro('c-erro', ['#c-email', '#c-senha', '
 const erroRec = (msg, campos) => marcarErro('r-erro', ['#r-email'], msg, campos);
 const erroNova = (msg, campos) => marcarErro('n-erro', ['#n-senha'], msg, campos);
 const limparErros = () => { erroLogin(''); erroCad(''); erroRec(''); erroNova(''); infoL.textContent = ''; };
+/** Erro de acesso: sem rede, diz isso em vez de culpar os dados digitados. */
+const ouSemRede = (error, msg) => !navigator.onLine || (error.name === 'AuthRetryableFetchError' && !error.status) ? SEM_INTERNET : msg;
 const girar = on => $('#entrada').classList.toggle('girando', on); // o relógio corre enquanto a rede responde
 async function ocupado(form, fn) {
   const bts = document.querySelectorAll(form + ' button');
@@ -928,7 +1023,7 @@ $('#f-login').addEventListener('submit', e => {
   ocupado('#f-login', async () => {
     const { error } = await sb.auth.signInWithPassword({ email: em, password: s });
     if (!error) $('#l-senha').value = '';
-    if (error) erroLogin(/confirm/i.test(error.message) ? 'Confirme o e-mail pelo link que enviamos antes de entrar.' : 'Não foi possível entrar. Confira o e-mail, a senha e a conexão.');
+    if (error) erroLogin(/confirm/i.test(error.message) ? 'Confirme o e-mail pelo link que enviamos antes de entrar.' : ouSemRede(error, 'Não foi possível entrar. Confira o e-mail, a senha e a conexão.'));
   });
 });
 $('#f-cad').addEventListener('submit', e => {
@@ -939,7 +1034,7 @@ $('#f-cad').addEventListener('submit', e => {
   if (s !== s2) return erroCad('As senhas não coincidem.', ['#c-senha2']);
   ocupado('#f-cad', async () => {
     const { data, error } = await sb.auth.signUp({ email: em, password: s, options: { emailRedirectTo: location.origin } });
-    if (error) return erroCad('Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.', ['#c-email']);
+    if (error) return erroCad(ouSemRede(error, 'Não foi possível criar a conta. Verifique a conexão ou use outro e-mail.'), ['#c-email']);
     $('#l-email').value = em;
     if (!data.session) mostrarEnviado(`Enviamos um link de confirmação para ${em}. Abra o link para ativar a conta e depois entre com seu e-mail e senha.`);
   });
@@ -950,7 +1045,7 @@ $('#f-rec').addEventListener('submit', e => {
   if (!em.includes('@')) return erroRec('Informe um e-mail válido.');
   ocupado('#f-rec', async () => {
     const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin });
-    if (error) return erroRec('Não foi possível enviar o link. Verifique a conexão e tente de novo.', []);
+    if (error) return erroRec(ouSemRede(error, 'Não foi possível enviar o link. Verifique a conexão e tente de novo.'), []);
     $('#l-email').value = em;
     mostrarEnviado(`Enviamos um link para redefinir a senha para ${em}. Abra o link neste navegador para escolher a nova senha.`);
   });
@@ -961,46 +1056,67 @@ $('#f-nova').addEventListener('submit', e => {
   if (s.length < 6) return erroNova('A senha precisa ter pelo menos 6 caracteres.');
   ocupado('#f-nova', async () => {
     const { error } = await sb.auth.updateUser({ password: s });
-    if (error) return erroNova('Não foi possível salvar a nova senha. Abra o link do e-mail de novo.', []);
+    if (error) return erroNova(ouSemRede(error, 'Não foi possível salvar a nova senha. Abra o link do e-mail de novo.'), []);
     recuperando = false; $('#n-senha').value = '';
     const { data } = await sb.auth.getSession();
     entrou(data.session);
   });
 });
 async function entrou(s) {
+  if (uid && uid !== s.user.id) saiu(); // outra conta entrou, talvez em outra aba
   const u = uid = s.user.id; email = s.user.email || '';
   tela('espera'); $('#e-msg').textContent = 'Carregando seus dados…'; $('#e-acoes').hidden = true; girar(true);
-  try {
-    await carregar();
-    if (u !== uid) return; // outro entrou() já cuida da conta nova
-    tela('app'); girar(false);
-    $('#s-home').classList.add('abre'); setTimeout(() => $('#s-home').classList.remove('abre'), 1500); // D31: só na entrada, não a cada redesenho
-  } catch (e) {
-    if (u !== uid) return; // a sessão caiu durante o carregamento: o SIGNED_OUT já mostrou o login
-    $('#e-msg').textContent = 'Não foi possível baixar seus dados. Verifique a conexão e tente de novo.';
-    $('#e-acoes').hidden = false; girar(false);
-  }
+  const salvo = ler(localStorage, u);
+  if (salvo) trocar(salvo);
+  await sincronizar(true);
+  if (u !== uid || L) return;
+  $('#e-msg').textContent = 'Não foi possível baixar seus dados. Verifique a conexão e tente de novo.';
+  $('#e-acoes').hidden = false; girar(false);
+}
+function mostrarApp() {
+  tela('app'); girar(false);
+  $('#s-home').classList.add('abre'); setTimeout(() => $('#s-home').classList.remove('abre'), 1500); // D31: só na entrada, não a cada redesenho
+}
+/** Como no Android: só sai com a fila vazia, e apaga a cópia local antes da sessão. */
+async function sair(erroEl) {
+  const u = uid;
+  erroEl.textContent = '';
+  const livre = await travar(() => {
+    if (ler(localStorage, u)?.fila.length) return false;
+    localStorage.removeItem(chaveLocal(u));
+    return true;
+  });
+  if (!livre) { erroEl.textContent = 'Aguarde o envio das alterações antes de sair'; sincronizar(); return; }
+  if (!navigator.onLine) localStorage.removeItem(sb.auth.storageKey); // com o token vencido, o signOut tentaria renovar por 30 s
+  await sb.auth.signOut({ scope: 'local' });
 }
 function saiu() {
   fecharFolha();
-  uid = null; email = ''; L = null; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = ui.fd = null; ui.fn = ''; ui.ft = false;
+  // Sessão perdida: a cópia só fica se houver alteração por enviar, para quando a mesma conta voltar.
+  const u = uid;
+  if (u) travar(() => { if (uid !== u && !ler(localStorage, u)?.fila.length) localStorage.removeItem(chaveLocal(u)); });
+  clearTimeout(novaTentativa); semRede = avisado = jaSalva = false;
+  uid = null; email = ''; L = null; fila = []; d = null; ui.sel = ui.hd = ui.hm = ui.ha = ui.hi = ui.hf = ui.fd = null; ui.fn = ''; ui.ft = false;
   ['#s-home', '#s-hist', '#s-perfil'].forEach(s => $(s).replaceChildren());
   limparRelatorio();
   $('#l-senha').value = $('#c-senha').value = $('#c-senha2').value = '';
   girar(false); tela('login');
 }
-$('#b-tentar').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); data.session ? entrou(data.session) : saiu(); });
-$('#b-sair-e').addEventListener('click', () => sb.auth.signOut({ scope: 'local' }));
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && L) carregar().catch(e => toast(e instanceof Regra ? e.message : ERRO_ATUALIZAR));
-});
+$('#b-tentar').addEventListener('click', () => entrou({ user: { id: uid, email } }));
+$('#b-sair-e').addEventListener('click', () => sair($('#e-msg')));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && uid) sincronizar(true); });
+const sessaoSalva = () => { try { return JSON.parse(localStorage.getItem(sb.auth.storageKey)); } catch { return null; } };
 // Não chamar o cliente dentro do callback (trava o lock do supabase-js): adia com setTimeout.
 sb.auth.onAuthStateChange((ev, s) => setTimeout(() => {
   if (ev === 'INITIAL_SESSION' && viaLink) return; // o setSession do link abaixo decide, mesmo com outra conta já salva
   if (ev === 'PASSWORD_RECOVERY' || (recuperando && s)) { recuperando = true; tela('nova'); return $('#n-senha').focus(); }
-  if (ev === 'SIGNED_OUT' || !s) return saiu();
-  if (ev === 'INITIAL_SESSION' || (ev === 'SIGNED_IN' && s.user.id !== uid)) entrou(s);
+  if (ev === 'SIGNED_OUT' || (!s && !sessaoSalva())) { if (fila.length) infoL.textContent = SESSAO_EXPIROU; return saiu(); }
+  if (!s) return; // token vencido e sem rede: a sessão salva continua valendo
+  if (s.user.id !== uid && (ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN')) return entrou(s);
+  if (ev === 'TOKEN_REFRESHED') sincronizar();
 }, 0));
+// Abre pela sessão salva, sem esperar o supabase-js: com o token vencido e sem rede, ele tentaria renovar por 30 s.
+if (!viaLink && sessaoSalva()?.user) entrou(sessaoSalva());
 const LINK_INVALIDO = 'O link expirou ou é inválido. Peça outro.';
 if (retorno.get('error') || retorno.get('error_code')) infoL.textContent = LINK_INVALIDO;
 if (viaLink) {
@@ -1009,3 +1125,4 @@ if (viaLink) {
     if (error) { recuperando = false; infoL.textContent = LINK_INVALIDO; saiu(); }
   });
 }
+navigator.serviceWorker?.register('/sw.js').catch(() => { /* sem service worker, só deixa de abrir sem internet */ });
